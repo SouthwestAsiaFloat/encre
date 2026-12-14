@@ -1,0 +1,261 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 60;
+	objects = {
+		D50000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeekPreview.swift; sourceTree = "<group>"; };
+		D60000000000000000000008 = {isa = PBXBuildFile; fileRef = D50000000000000000000008; };
+		D50000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncreUITests/OutlineUITests.swift; sourceTree = "<group>"; };
+		D60000000000000000000007 = {isa = PBXBuildFile; fileRef = D50000000000000000000007; };
+		D50000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookOutlineView.swift; sourceTree = "<group>"; };
+		D60000000000000000000006 = {isa = PBXBuildFile; fileRef = D50000000000000000000006; };
+        D50000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncreUITests/LearningUITests.swift; sourceTree = "<group>"; };
+        D60000000000000000000003 = {isa = PBXBuildFile; fileRef = D50000000000000000000003; };
+		D50000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceProposal.swift; sourceTree = "<group>"; };
+		D60000000000000000000002 = {isa = PBXBuildFile; fileRef = D50000000000000000000002; };
+		D50000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Textbook.swift; sourceTree = "<group>"; };
+		D60000000000000000000001 = {isa = PBXBuildFile; fileRef = D50000000000000000000001; };
+		EF0000000000000000000301 /* HandwritingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncreUITests/HandwritingUITests.swift; sourceTree = "<group>"; };
+		EF0000000000000000000302 /* HandwritingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0000000000000000000301; };
+		EF0000000000000000000101 /* Handwriting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handwriting.swift; sourceTree = "<group>"; };
+		AC0000000000000000000101 /* InkPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InkPanel.swift; sourceTree = "<group>"; };
+		EF0000000000000000000001 /* Handwriting.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0000000000000000000101; };
+		AC0000000000000000000001 /* InkPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000101; };
+        ED0000000000000000000301 /* StudyUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncreUITests/StudyUITests.swift; sourceTree = "<group>"; };
+        ED0000000000000000000302 /* StudyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED0000000000000000000301; };
+		ED0000000000000000000101 /* SampleDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleDrawing.swift; sourceTree = "<group>"; };
+		ED0000000000000000000001 /* SampleDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED0000000000000000000101; };
+		ED0000000000000000000102 /* StudyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyModel.swift; sourceTree = "<group>"; };
+		ED0000000000000000000002 /* StudyModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED0000000000000000000102; };
+		ED0000000000000000000103 /* StudyHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyHub.swift; sourceTree = "<group>"; };
+		ED0000000000000000000003 /* StudyHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED0000000000000000000103; };
+		ED0000000000000000000201 /* Knowledge */ = {isa = PBXGroup; children = (D50000000000000000000002, ED0000000000000000000102, ED0000000000000000000103); name = Knowledge; path = Features/Knowledge; sourceTree = "<group>"; };
+		ED0000000000000000000104 /* ReviewSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSession.swift; sourceTree = "<group>"; };
+		ED0000000000000000000004 /* ReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED0000000000000000000104; };
+		ED0000000000000000000202 /* Review */ = {isa = PBXGroup; children = (ED0000000000000000000104); name = Review; path = Features/Review; sourceTree = "<group>"; };
+        EA0000000000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
+        EA0000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EA0000000000000000000001; };
+        EA0000000000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (EA0000000000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
+
+
+		AA0000000000000000000001 = {isa = PBXNativeTarget; buildConfigurationList = AA0000000000000000000006; buildPhases = (AA0000000000000000000004,); buildRules=(); dependencies=(AA0000000000000000000009,); name=EncreUITests; productName=EncreUITests; productReference=AA0000000000000000000003; productType="com.apple.product-type.bundle.ui-testing"; };
+		AA0000000000000000000002 = {isa=PBXFileReference; lastKnownFileType=sourcecode.swift; path=EncreUITests/EncreUITests.swift; sourceTree="<group>"; };
+		AA0000000000000000000003 = {isa=PBXFileReference; explicitFileType=wrapper.cfbundle; includeInIndex=0; path=EncreUITests.xctest; sourceTree=BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000004 = {isa=PBXSourcesBuildPhase; buildActionMask = 2147483647; files=(AA0000000000000000000005, ED0000000000000000000302, D60000000000000000000003, D60000000000000000000007, EF0000000000000000000302,); runOnlyForDeploymentPostprocessing=0; };
+		AA0000000000000000000005 = {isa=PBXBuildFile; fileRef=AA0000000000000000000002; };
+		AA0000000000000000000006 = {isa=XCConfigurationList; buildConfigurations=(AA0000000000000000000007,AA0000000000000000000008); defaultConfigurationIsVisible=0; defaultConfigurationName=Release; };
+		AA0000000000000000000009 = {isa=PBXTargetDependency; target=EC0000000000000000000002; };
+		AA0000000000000000000007 = {isa=XCBuildConfiguration; buildSettings={GENERATE_INFOPLIST_FILE=YES; PRODUCT_BUNDLE_IDENTIFIER=app.encre.notebook.uitests; PRODUCT_NAME=EncreUITests; TARGETED_DEVICE_FAMILY=2; TEST_TARGET_NAME=Encre; }; name=Debug; };
+		AA0000000000000000000008 = {isa=XCBuildConfiguration; buildSettings={GENERATE_INFOPLIST_FILE=YES; PRODUCT_BUNDLE_IDENTIFIER=app.encre.notebook.uitests; PRODUCT_NAME=EncreUITests; TARGETED_DEVICE_FAMILY=2; TEST_TARGET_NAME=Encre; }; name=Release; };
+
+		EB0000000000000000000100 /* Paper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Paper.swift; sourceTree = "<group>"; };
+		EB0000000000000000000000 /* Paper.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0000000000000000000100; };
+		EB0000000000000000000101 /* PDFExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFExport.swift; sourceTree = "<group>"; };
+		EB0000000000000000000001 /* PDFExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0000000000000000000101; };
+		EB0000000000000000000102 /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+		EB0000000000000000000002 /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0000000000000000000102; };
+		EB0000000000000000000103 /* Bookshelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bookshelf.swift; sourceTree = "<group>"; };
+		EB0000000000000000000003 /* Bookshelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0000000000000000000103; };
+		EB0000000000000000000200 /* Notebook */ = {isa = PBXGroup; children = (EB0000000000000000000102, EB0000000000000000000103, D50000000000000000000006, D50000000000000000000008); name = Notebook; path = Features/Notebook; sourceTree = "<group>"; };
+
+
+/* Begin PBXBuildFile section */
+		EC0000000000000000000011 /* EncreApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0000000000000000000021 /* EncreApp.swift */; };
+		EC0000000000000000000012 /* CanvasPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0000000000000000000022 /* CanvasPage.swift */; };
+		EC0000000000000000000013 /* CanvasScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0000000000000000000023 /* CanvasScreen.swift */; };
+		EC0000000000000000000014 /* PencilCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0000000000000000000024 /* PencilCanvas.swift */; };
+		EC0000000000000000000015 /* EncreCore in Frameworks */ = {isa = PBXBuildFile; productRef = EC0000000000000000000062 /* EncreCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		EC0000000000000000000020 /* Encre.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Encre.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EC0000000000000000000021 /* EncreApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncreApp.swift; sourceTree = "<group>"; };
+		EC0000000000000000000022 /* CanvasPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasPage.swift; sourceTree = "<group>"; };
+		EC0000000000000000000023 /* CanvasScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasScreen.swift; sourceTree = "<group>"; };
+		EC0000000000000000000024 /* PencilCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PencilCanvas.swift; sourceTree = "<group>"; };
+		EC0000000000000000000025 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		EC0000000000000000000030 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000002, ED0000000000000000000301, D50000000000000000000003, D50000000000000000000007, EF0000000000000000000301, EC0000000000000000000031 /* Encre */, EC0000000000000000000034 /* Products */);
+			sourceTree = "<group>";
+		};
+		EC0000000000000000000031 /* Encre */ = {
+			isa = PBXGroup;
+			children = (EC0000000000000000000032 /* App */, EC0000000000000000000033 /* Canvas */, EB0000000000000000000200, ED0000000000000000000201, ED0000000000000000000202, EA0000000000000000000001);
+			path = Encre;
+			sourceTree = "<group>";
+		};
+		EC0000000000000000000032 /* App */ = {
+			isa = PBXGroup;
+			children = (EC0000000000000000000021, EC0000000000000000000025);
+			path = App;
+			sourceTree = "<group>";
+		};
+		EC0000000000000000000033 /* Canvas */ = {
+			isa = PBXGroup;
+			children = (EC0000000000000000000022, EC0000000000000000000023, EC0000000000000000000024, EB0000000000000000000100, EB0000000000000000000101, ED0000000000000000000101, D50000000000000000000001, EF0000000000000000000101, AC0000000000000000000101);
+			name = Canvas;
+			path = Features/Canvas;
+			sourceTree = "<group>";
+		};
+		EC0000000000000000000034 /* Products */ = {
+			isa = PBXGroup;
+			children = (EC0000000000000000000020);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EC0000000000000000000002 /* Encre */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EC0000000000000000000051;
+			buildPhases = (EC0000000000000000000041 /* Sources */, EC0000000000000000000042 /* Frameworks */, EA0000000000000000000003 /* Resources */);
+			buildRules = ();
+			dependencies = ();
+			name = Encre;
+			packageProductDependencies = (EC0000000000000000000062 /* EncreCore */);
+			productName = Encre;
+			productReference = EC0000000000000000000020;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EC0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600;};
+			buildConfigurationList = EC0000000000000000000050;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = zh-Hans;
+			knownRegions = (zh-Hans, Base);
+			mainGroup = EC0000000000000000000030;
+			packageReferences = (EC0000000000000000000061 /* Local EncreCore */);
+			productRefGroup = EC0000000000000000000034;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (EC0000000000000000000002,AA0000000000000000000001);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		EC0000000000000000000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (EC0000000000000000000011, EC0000000000000000000012, EC0000000000000000000013, EC0000000000000000000014, EB0000000000000000000000, EB0000000000000000000001, EB0000000000000000000002, EB0000000000000000000003, ED0000000000000000000001, ED0000000000000000000002, ED0000000000000000000003, ED0000000000000000000004, D60000000000000000000001, D60000000000000000000002, EF0000000000000000000001, AC0000000000000000000001, D60000000000000000000006, D60000000000000000000008);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		EC0000000000000000000042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (EC0000000000000000000015 /* EncreCore in Frameworks */);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		EC0000000000000000000052 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		EC0000000000000000000053 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		EC0000000000000000000054 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 28;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Encre/App/Info.plist;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 0.6.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.encre.notebook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		EC0000000000000000000055 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 28;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Encre/App/Info.plist;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 0.6.5;
+				PRODUCT_BUNDLE_IDENTIFIER = app.encre.notebook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		EC0000000000000000000050 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (EC0000000000000000000052 /* Debug */, EC0000000000000000000053 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EC0000000000000000000051 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (EC0000000000000000000054 /* Debug */, EC0000000000000000000055 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		EC0000000000000000000061 /* Local EncreCore */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/EncreCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		EC0000000000000000000062 /* EncreCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EC0000000000000000000061 /* Local EncreCore */;
+			productName = EncreCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = EC0000000000000000000001 /* Project object */;
+}
