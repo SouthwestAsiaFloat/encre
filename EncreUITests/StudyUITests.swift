@@ -143,6 +143,7 @@ import XCTest
             tap("study.create")
             waitFor("2 道候选题")
             tap("addPage")
+            tap("insert.same")
             XCTAssertTrue(app.staticTexts["空白页"].waitForExistence(timeout: 4))
             XCTAssertFalse(app.staticTexts["study.status"].exists)
             tap("library")

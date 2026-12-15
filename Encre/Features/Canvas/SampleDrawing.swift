@@ -325,7 +325,14 @@ enum SampleDrawing {
                 let url = URL.temporaryDirectory.appending(path: "Field Notes.pdf")
                 try pdf.write(to: url, options: .atomic)
                 defer { try? FileManager.default.removeItem(at: url) }
-                _ = try await Textbook.importFile(url, to: store)
+                let notebook = try await Textbook.importFile(url, to: store)
+                if mode == "mixed" {
+                    try await Textbook.validate(pdf, range: 1..<2)
+                    _ = try await store.insertPDF(pdf, pages: 1..<2, in: notebook, at: 2)
+                    let image = UIGraphicsImageRenderer(bounds: bounds).pngData { _ in printText() }
+                    let photo = try await Textbook.photo(image)
+                    _ = try await store.insertPDF(photo, pages: 0..<1, in: notebook, at: 1, photo: true)
+                }
             }
             guard let marks = env["ENCRE_TEST_MARKS"], let book = try await store.notebooks().first else {
                 return

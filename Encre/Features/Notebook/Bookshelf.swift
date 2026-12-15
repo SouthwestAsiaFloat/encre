@@ -67,6 +67,7 @@ struct Bookshelf: View {
                 Button {
                     searching = false
                     selected()
+                    library.insertOffset = nil
                     library.importing = true
                 } label: {
                     Label("导入 PDF", systemImage: "doc.badge.plus")

@@ -10,7 +10,7 @@
 
 ![iPadOS](https://img.shields.io/badge/iPadOS-17%2B-black)
 ![Swift](https://img.shields.io/badge/Swift-6-F05138)
-![Version](https://img.shields.io/badge/version-0.6.5_beta_6-blue)
+![Version](https://img.shields.io/badge/version-0.6.6_beta_1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 </div>
@@ -78,6 +78,12 @@ Encre（法语中的「墨水」）是一款为 iPad 与 Apple Pencil 打造的 
 ## 一本会向你提问的笔记本
 
 ### 🖋️ 保留手写的自由
+
+0.6.6 Beta 1 支持连续滚动和双指缩放。点选圆珠笔、钢笔、荧光笔或橡皮，再点一次可调整工具。点颜色栏的加号可用色谱、RGB 或 HEX 调色。开启「仅用 Apple Pencil 书写」后，单指可滚动页面。
+
+可以在当前页前后插入纸张、指定页码范围的 PDF 或照片。纸张模板、底色和间距按页保存，勾选「同时设为新页默认纸张」才会改变本册默认值。缩略图可用来跳页、移动页面和添加书签。PDF 范围导入会在本机保留完整原文件，笔记和导出只显示所选页。
+
+首次打开会升级本地数据库，旧版本无法读取升级后的数据库。试用前请保留重要笔记的备份。
 
 想写在哪里，就写在哪里。中法混排、数学公式、双栏词汇、表格、箭头、旁注、涂改……不必为了迁就软件而改变记笔记的习惯，Encre 会尝试从真实的笔迹与页面布局中理解你的思考。
 

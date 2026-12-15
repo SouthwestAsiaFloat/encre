@@ -58,18 +58,23 @@ final class CanvasPage: Identifiable {
         refreshHistory()
     }
 
-    func zoom(to multiple: CGFloat) {
+    @ObservationIgnored weak var viewport: NotebookScroll?
+
+    func zoom(to multiple: CGFloat) { viewport?.zoom(to: multiple) }
+
+    func clear() {
+        replace(with: PKDrawing())
+    }
+
+    private func replace(with drawing: PKDrawing) {
         guard let canvas else { return }
-        let scale = canvas.minimumZoomScale * multiple
-        let ratio = scale / canvas.zoomScale
-        let offset = CGPoint(
-            x: canvas.bounds.midX * ratio - canvas.bounds.width / 2,
-            y: canvas.bounds.midY * ratio - canvas.bounds.height / 2)
-        canvas.zoomScale = scale
-        canvas.contentOffset = CGPoint(
-            x: max(0, min(offset.x, canvas.contentSize.width - canvas.bounds.width)),
-            y: max(0, min(offset.y, canvas.contentSize.height - canvas.bounds.height))
-        )
+        let previous = canvas.drawing
+        canvas.undoManager?.registerUndo(withTarget: self) { page in
+            MainActor.assumeIsolated { page.replace(with: previous) }
+        }
+        canvas.drawing = drawing
+        drawingChanged(drawing)
+        refreshHistory()
     }
 
     func drawingChanged(_ updated: PKDrawing) {

@@ -238,6 +238,7 @@ import XCTest
             let frame = app.descendants(matching: .any)["ink.region"].firstMatch.frame
             XCTAssertEqual(frame.midX / app.frame.width, 0.63, accuracy: 0.025)
             XCTAssertGreaterThan(frame.height, frame.width)
+            tap("options")
             tap("export")
             XCTAssertTrue(
                 app.otherElements["ActivityListView"].waitForExistence(timeout: 8) || app.buttons["拷贝"].exists

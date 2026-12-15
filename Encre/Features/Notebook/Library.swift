@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor @Observable
 final class Library {
-    private let store: CanvasStore
+    let store: CanvasStore
     private let runtime: AgentRuntime
     private var reading: (book: Int64, value: DeepSeekReading)?
     let study: StudyModel
@@ -19,7 +19,18 @@ final class Library {
     private(set) var loaded = false
     var issue: String?
     var export: PDFExport?
-    private var original: Data?
+    private enum Source: Equatable {
+        case book(Int64)
+        case attachment(Int64)
+    }
+    @ObservationIgnored private var original: (source: Source, bytes: Task<Data, Error>)?
+    private(set) var defaultStyle = PaperStyle(.plain)
+    var pageStyle: PaperStyle { pages.isEmpty ? defaultStyle : pages[index].style }
+    var insertOffset: Int?
+    var imported: ImportSelection?
+    private(set) var navigation = 0
+    @ObservationIgnored private var cached: [Int64: CanvasPage] = [:]
+    @ObservationIgnored private var loading: [Int64: Task<CanvasPage, Error>] = [:]
     var importing = false
 
     func importPDF(_ url: URL) {
@@ -104,7 +115,7 @@ final class Library {
     }
 
     func open(_ id: Int64, pageID: Int64? = nil) {
-        if currentID == id, let page, page.id == (pageID ?? book?.lastPageID) { return }
+        if currentID == id, let page, page.id == (pageID ?? page.id) { navigation += 1; return }
         perform { try await self.show(id, pageID: pageID) }
     }
 
@@ -212,6 +223,8 @@ final class Library {
                 try await self.show(book.id)
             } else if book.id == self.currentID {
                 self.page = nil
+                self.cached.removeAll()
+                self.original = nil
                 self.study.cancelPaper()
                 self.access.stop()
                 self.currentID = nil
@@ -221,19 +234,67 @@ final class Library {
         }
     }
 
-    func addPage() {
+    func addPage(at offset: Int, style: PaperStyle) {
         guard let currentID else { return }
         perform {
-            let id = try await self.store.appendPage(to: currentID, paper: self.paper)
+            let id = try await self.store.insertPaper(style, in: currentID, at: offset)
             try await self.show(currentID, pageID: id)
         }
     }
 
-    func changePaper(_ paper: Paper) {
+    func preparePDF(_ url: URL, at offset: Int) {
+        guard let currentID else { return }
+        perform {
+            let (data, count) = try await Textbook.read(url)
+            self.imported = ImportSelection(book: currentID, offset: offset, name: url.lastPathComponent,
+                                            data: data, count: count)
+        }
+    }
+
+    func insert(_ selection: ImportSelection, range: Range<Int>) {
+        guard currentID == selection.book else { return }
+        perform {
+            try await Textbook.validate(selection.data, range: range)
+            let id = try await self.store.insertPDF(selection.data, pages: range, in: selection.book, at: selection.offset)
+            try await self.show(selection.book, pageID: id)
+        }
+    }
+
+    func insertPhoto(at offset: Int, read: @escaping @MainActor () async throws -> Data) {
+        guard let currentID else { return }
+        perform {
+            let data = try await Textbook.photo(read())
+            let id = try await self.store.insertPDF(data, pages: 0..<1, in: currentID, at: offset, photo: true)
+            try await self.show(currentID, pageID: id)
+        }
+    }
+
+    func changePaper(_ style: PaperStyle, makeDefault: Bool) {
         guard let currentID, let page else { return }
         perform {
-            try await self.store.setPaper(paper, for: page.id)
+            try await self.store.setStyle(style, for: page.id, makeDefault: makeDefault)
             self.pages = try await self.store.pages(in: currentID)
+            self.defaultStyle = try await self.store.defaultStyle(in: currentID)
+        }
+    }
+
+    func toggleBookmark(_ item: Page) {
+        guard let currentID else { return }
+        perform {
+            try await self.store.setBookmark(!item.bookmarked, page: item.id)
+            self.pages = try await self.store.pages(in: currentID)
+        }
+    }
+
+    func move(_ item: Page, to offset: Int) {
+        guard let currentID else { return }
+        perform {
+            try await self.store.movePage(item.id, in: currentID, to: offset)
+            self.pages = try await self.store.pages(in: currentID)
+            self.navigation += 1
+            self.searchRevision += 1
+            self.study.cancelPaper()
+            self.study.wake()
         }
     }
 
@@ -257,40 +318,98 @@ final class Library {
         guard let target = list.first(where: { $0.id == (pageID ?? book.lastPageID) }) ?? list.first else {
             return
         }
-        let stored = try await store.drawing(for: target.id)
-        var pdf: Data?
-        var image: CGImage?
-        if let index = target.pdfIndex {
-            if currentID == id, let original {
-                pdf = original
-            } else {
-                pdf = try await store.pdfOriginal(page: target.id)
-            }
-            if let pdf { image = try await Textbook.background(pdf, index: index) }
-        }
-        let next = try CanvasPage(page: target, stored: stored, store: store, background: image) {
-            [weak self] in
-            guard let self else { return }
-            if target.isSample {
-                self.study.wake()
-            } else {
-                self.searchRevision += 1
-                Task { await self.runtime.requestHandwriting(pageID: target.id) }
-            }
-        }
+        let next = try await load(target, in: id)
+        let paper = try await store.defaultStyle(in: id)
         try await store.remember(page: target.id, in: id)
         books = try await store.notebooks()
         pages = list
-        original = pdf
-        if currentID != id { study.cancelPaper(); access.stop() }
+        defaultStyle = paper
+        navigation += 1
+        if currentID != id {
+            study.cancelPaper()
+            access.stop()
+            if target.pdfIndex == nil { original = nil }
+            cached.removeAll()
+        }
+        if page !== next { page?.highlight = nil }
+        cached[next.id] = next
         currentID = id
         page = next
         if target.isSample {
             study.wake()
-        } else if stored.data != nil {
+        } else if next.status != .blank {
             try await store.enableStudy(pageID: target.id)
             await runtime.requestHandwriting(pageID: target.id)
         }
+    }
+
+    // Thumbnails and adjacent sheets share an in-flight read and retain only the last PDF.
+    func sourceBytes(for item: Page, in book: Int64) async throws -> Data {
+        let key = item.attachmentID.map(Source.attachment) ?? .book(book)
+        if let original, original.source == key { return try await original.bytes.value }
+        let bytes = Task { [store] in try await store.pdfOriginal(page: item.id) }
+        original = (key, bytes)
+        do { return try await bytes.value }
+        catch {
+            if original?.bytes == bytes { original = nil }
+            throw error
+        }
+    }
+
+    func load(_ item: Page, in book: Int64) async throws -> CanvasPage {
+        if let saved = cached[item.id] { return saved }
+        if let task = loading[item.id] {
+            let value = try await task.value
+            if book == currentID, !Task.isCancelled { cached[item.id] = value }
+            return value
+        }
+        let task = Task { @MainActor [self] in
+            let stored = try await store.drawing(for: item.id)
+            var image: CGImage?
+            if let index = item.pdfIndex {
+                let bytes = try await sourceBytes(for: item, in: book)
+                image = try await Textbook.background(bytes, index: index)
+            }
+            return try CanvasPage(page: item, stored: stored, store: store, background: image) { [weak self] in
+                guard let self else { return }
+                if item.isSample { self.study.wake() }
+                else {
+                    self.searchRevision += 1
+                    Task { await self.runtime.requestHandwriting(pageID: item.id) }
+                }
+            }
+        }
+        loading[item.id] = task
+        defer { loading[item.id] = nil }
+        let value = try await task.value
+        if book == currentID, !Task.isCancelled { cached[item.id] = value }
+        return value
+    }
+
+    func trimPages(keeping visible: Set<Int64>) {
+        cached = cached.filter { id, p in
+            visible.contains(id) || p === page || (p.status != .blank && p.status != .saved)
+        }
+    }
+
+    func didScroll(to visible: CanvasPage) {
+        guard !busy, let currentID, visible !== page, cached[visible.id] === visible else { return }
+        page?.highlight = nil
+        page = visible
+        Task {
+            do {
+                try await store.remember(page: visible.id, in: currentID)
+                if visible.isSample { study.wake() }
+                else if visible.status != .blank {
+                    try await store.enableStudy(pageID: visible.id)
+                    await runtime.requestHandwriting(pageID: visible.id)
+                }
+            } catch { issue = error.localizedDescription }
+        }
+    }
+
+    func activity(_ active: Bool) {
+        for item in cached.values { item.sceneActivityChanged(isActive: active) }
     }
 
     // Serialize navigation with persistence. A failed flush keeps the editable canvas on screen.
@@ -299,7 +418,13 @@ final class Library {
         busy = true
         Task {
             defer { busy = false }
-            if let page, !(await page.flush()) { return }
+            for item in Array(cached.values) {
+                if !(await item.flush()) {
+                    page = item
+                    navigation += 1
+                    return
+                }
+            }
             do {
                 try await action()
             } catch {

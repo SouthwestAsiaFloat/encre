@@ -24,15 +24,19 @@ struct PDFExport: Identifiable {
             throw CocoaError(.fileWriteUnknown)
         }
         var original: Data?
+        var attachment: Int64?
         for page in pages {
-            if page.pdfIndex != nil, original == nil { original = try await store.pdfOriginal(page: page.id) }
+            if page.pdfIndex != nil, original == nil || attachment != page.attachmentID {
+                original = try await store.pdfOriginal(page: page.id)
+                attachment = page.attachmentID
+            }
             let stored = try await store.drawing(for: page.id)
             try autoreleasepool {
                 let drawing = try stored.data.map { try PKDrawing(data: $0) }
                 document.beginPDFPage(nil)
                 document.translateBy(x: 0, y: box.height)
                 document.scaleBy(x: 0.5, y: -0.5)
-                page.paper.draw(in: document)
+                page.style.draw(in: document)
                 if let index = page.pdfIndex, let original {
                     try Textbook(original, index: index).draw(in: document)
                 }

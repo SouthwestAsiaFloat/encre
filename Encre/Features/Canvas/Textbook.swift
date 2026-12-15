@@ -22,19 +22,49 @@ struct Textbook {
     private let transform: CGAffineTransform
 
     static func importFile(_ url: URL, to store: CanvasStore) async throws -> Int64 {
-        let (bytes, count) = try await Task.detached(priority: .userInitiated) {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let data = try Data(contentsOf: url)
-            guard let pdf = PDFDocument(data: data) else { throw Failure.unreadable }
-            guard !pdf.isLocked else { throw Failure.locked }
-            guard pdf.pageCount > 0 else { throw Failure.noPage }
-            _ = try Textbook(data, index: 0)
-            return (data, pdf.pageCount)
-        }.value
+        let (bytes, count) = try await read(url)
         return try await store.importPDF(
             title: url.deletingPathExtension().lastPathComponent,
             original: bytes, pageCount: count)
+    }
+
+    @concurrent static func read(_ url: URL) async throws -> (Data, Int) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        guard let pdf = PDFDocument(data: data) else { throw Failure.unreadable }
+        guard !pdf.isLocked else { throw Failure.locked }
+        guard pdf.pageCount > 0 else { throw Failure.noPage }
+        _ = try Textbook(data, index: 0)
+        return (data, pdf.pageCount)
+    }
+
+    @concurrent static func photo(_ data: Data) async throws -> Data {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 3000,
+                ] as CFDictionary)
+        else { throw Failure.noPage }
+        let size = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        return UIGraphicsPDFRenderer(bounds: size).pdfData { renderer in
+            renderer.beginPage()
+            UIImage(cgImage: image).draw(in: size)
+        }
+    }
+
+    @concurrent static func validate(_ bytes: Data, range: Range<Int>) async throws {
+        guard let pdf = PDFDocument(data: bytes), !range.isEmpty, range.lowerBound >= 0,
+            range.upperBound <= pdf.pageCount
+        else { throw Failure.noPage }
+        for i in range {
+            guard let ref = pdf.page(at: i)?.pageRef,
+                !ref.getBoxRect(.cropBox).intersection(ref.getBoxRect(.mediaBox)).isEmpty
+            else { throw Failure.noPage }
+        }
     }
 
     init(_ data: Data, index: Int) throws {

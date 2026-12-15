@@ -37,6 +37,7 @@ import XCTest
                 add(item)
             }
             // Count real ink in a band across the center, ignoring the paper pattern.
+            var lineY: CGFloat = 0.5
             func inkPixels(requireBothEnds: Bool = false) throws -> Int {
                 let image = try XCTUnwrap(app.screenshot().image.cgImage)
                 let w = image.width
@@ -48,16 +49,20 @@ import XCTest
                 gray.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
                 let bytes = try XCTUnwrap(gray.data).assumingMemoryBound(to: UInt8.self)
                 var ink = 0
+                var rowSum = 0
                 var left = false
                 var right = false
                 for y in h * 45 / 100..<h * 55 / 100 {
                     for x in w / 5..<w * 4 / 5 where bytes[y * w + x] < 130 {
                         ink += 1
+                        rowSum += y
                         if x < w * 4 / 10 { left = true }
                         if x > w * 6 / 10 { right = true }
                     }
                 }
                 if requireBothEnds && !(left && right) { return 0 }
+                // The viewport centre is below the screen centre. Zooming moves the line.
+                if ink > 0 { lineY = (CGFloat(rowSum) / CGFloat(ink) + 0.5) / CGFloat(h) }
                 return ink
             }
             // PencilKit presents a restored stroke in tiles. Both ends of this test line survive
@@ -80,9 +85,17 @@ import XCTest
             let title = app.textFields["book.title"]
             XCTAssertTrue(title.waitForExistence(timeout: 5))
             title.tap()
-            title.typeText("Encre 01")
-            tap("book.confirm")
+            // Submit from the keyboard so that sheet resizing cannot move the tap target.
+            title.typeText("Encre 01\n")
+            let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+            while app.buttons["current.title"].label != "Encre 01" && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(150))
+            }
             XCTAssertTrue(app.staticTexts["空白页"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons["current.title"].label, "Encre 01")
+            // Verify creation survived relaunch and isolate PencilKit from the keyboard dismissal.
+            app.terminate()
+            open()
             XCTAssertEqual(app.buttons["current.title"].label, "Encre 01")
             stroke(0.30, 0.70)
             saved()
@@ -94,6 +107,7 @@ import XCTest
             XCTAssertGreaterThan(redone, 200)
             capture("01-first-page")
             tap("addPage")
+            tap("insert.same")
             XCTAssertTrue(app.staticTexts["空白页"].waitForExistence(timeout: 5))
             XCTAssertEqual(try inkPixels(), 0)
             XCTAssertFalse(app.buttons["undo"].isEnabled)
@@ -102,6 +116,7 @@ import XCTest
             saved()
             tap("paper")
             tap("横线")
+            tap("paper.apply")
             capture("02-second-page")
             app.terminate()
             open()
@@ -118,7 +133,7 @@ import XCTest
             XCTAssertGreaterThan(try inkPixels(), full)
             capture("03-zoom")
             tap("橡皮")
-            stroke(0.43, 0.57)
+            stroke(0.43, 0.57, y: lineY)
             saved()
             capture("04-erased")
             app.terminate()
@@ -137,10 +152,91 @@ import XCTest
             saved()
             let switchedBack = try await restoredInk()
             XCTAssertEqual(switchedBack, remaining)
+            tap("options")
             tap("export")
             XCTAssertTrue(
                 app.otherElements["ActivityListView"].waitForExistence(timeout: 6) || app.buttons["拷贝"].exists)
             capture("07-export")
+        }
+
+        @MainActor
+        func testCancelInsertPickersKeepsNotebook() {
+            continueAfterFailure = false
+            XCUIDevice.shared.orientation = .portrait
+            let app = XCUIApplication()
+            app.launchEnvironment["ENCRE_TEST_DATABASE"] = UUID().uuidString
+            app.launch()
+            let add = app.buttons["addPage"]
+            XCTAssertTrue(add.waitForExistence(timeout: 10))
+            for picker in ["insert.pdf", "insert.photo"] {
+                add.tap()
+                let option = app.buttons[picker]
+                XCTAssertTrue(option.waitForExistence(timeout: 4))
+                option.tap()
+                let cancel = app.buttons.matching(
+                    NSPredicate(format: "label IN %@", ["取消", "Cancel", "关闭", "Close"])).firstMatch
+                XCTAssertTrue(cancel.waitForExistence(timeout: 15), picker)
+                cancel.tap()
+                XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(add.isEnabled)
+                XCTAssertFalse(app.buttons["next"].isEnabled)
+                XCTAssertFalse(app.buttons["previous"].isEnabled)
+            }
+        }
+
+        @MainActor
+        func testMixedPagesAndCustomInk() {
+            continueAfterFailure = false
+            XCUIDevice.shared.orientation = .portrait
+            let app = XCUIApplication()
+            app.launchEnvironment["ENCRE_TEST_DATABASE"] = UUID().uuidString
+            app.launchEnvironment["ENCRE_TEST_PDF"] = "mixed"
+            app.launch()
+            func tap(_ id: String) {
+                let button = app.buttons[id].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 6), id)
+                button.tap()
+            }
+            XCTAssertTrue(app.staticTexts["pdf.page"].waitForExistence(timeout: 10))
+            XCTAssertEqual(app.staticTexts["pdf.page"].label, "照片")
+            tap("addPage")
+            XCTAssertTrue(app.buttons["insert.pdf"].exists)
+            XCTAssertTrue(app.buttons["insert.photo"].exists)
+            tap("insert.same")
+            tap("paper")
+            tap("方格")
+            tap("paper.apply")
+            tap("ink.colors")
+            let field = app.textFields["ink.hex"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "7B37AC")
+            tap("ink.apply")
+            XCTAssertTrue(app.buttons["#7B37AC"].waitForExistence(timeout: 4))
+            tap("pages")
+            XCTAssertEqual(app.buttons["page.3"].value as? String, "方格")
+            XCTAssertEqual(app.buttons["page.2"].value as? String, "照片")
+            tap("page.options.3")
+            tap("前移一页")
+            tap("page.1")
+            XCTAssertEqual(app.staticTexts["pdf.page"].label, "PDF")
+            tap("收起页面导航")
+            tap("reading")
+            XCTAssertFalse(app.buttons["undo"].exists)
+            app.swipeUp()
+            XCTAssertTrue(app.buttons["paper"].waitForExistence(timeout: 5))
+            tap("reading")
+            tap("focus")
+            XCTAssertFalse(app.buttons["pages"].exists)
+            tap("退出专注书写")
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.buttons["#7B37AC"].waitForExistence(timeout: 8))
+            tap("pages")
+            XCTAssertEqual(app.buttons["page.1"].value as? String, "PDF")
+            XCTAssertEqual(app.buttons["page.2"].value as? String, "方格")
+            XCTAssertEqual(app.buttons["page.3"].value as? String, "照片")
+            XCTAssertEqual(app.buttons["page.4"].value as? String, "PDF")
         }
 
         @MainActor
