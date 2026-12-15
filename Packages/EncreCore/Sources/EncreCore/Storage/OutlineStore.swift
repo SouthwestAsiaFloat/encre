@@ -19,6 +19,11 @@ extension CanvasStore {
         try createTextQueue("outline_jobs", in: db)
         try db.run("ALTER TABLE outline_jobs ADD COLUMN digest BLOB")
         try db.run("CREATE INDEX outline_by_state ON outline_jobs(state,ready)")
+        try createOutlineView(in: db)
+        try db.run("PRAGMA user_version=5")
+    }
+
+    func createOutlineView(in db: Connection) throws {
         try db.run(
             """
             CREATE VIEW active_outline AS
@@ -28,7 +33,6 @@ extension CanvasStore {
               AND (p.revision>0 OR (EXISTS(SELECT 1 FROM pdf_pages f WHERE f.page=p.id)
                   AND EXISTS(SELECT 1 FROM outline_books b WHERE b.notebook=p.notebook)))
             """)
-        try db.run("PRAGMA user_version=5")
     }
 
     func outlineInk(_ job: AnalysisJob) throws -> [Fragment] {
@@ -76,7 +80,7 @@ extension CanvasStore {
                 try db.run(
                     """
                     INSERT OR IGNORE INTO outline_books(notebook)
-                    SELECT b.notebook FROM pdf_books b JOIN notebooks n ON n.id=b.notebook
+                    SELECT p.notebook FROM pages p JOIN notebooks n ON n.id=p.notebook JOIN pdf_pages f ON f.page=p.id
                     WHERE n.id=? AND n.archived=0
                     """, [.integer(notebookID)])
             } else {
@@ -185,7 +189,7 @@ extension CanvasStore {
             LEFT JOIN outline_jobs o ON o.page=p.id AND o.rule=? AND o.revision=p.revision
             LEFT JOIN handwriting_jobs h ON h.page=p.id AND h.rule=? AND h.revision=p.revision
             LEFT JOIN chapter_readings c ON c.page=p.id AND c.rule=?
-            WHERE n.id=? AND n.archived=0 ORDER BY p.id
+            WHERE n.id=? AND n.archived=0 ORDER BY p.folio
             """, [.text(version.rule), .text(version.handwriting ?? ""), .text(version.chapterRule), .integer(notebookID)]
         ) { stmt in
             let row = SQLRow(stmt)

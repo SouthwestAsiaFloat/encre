@@ -121,12 +121,12 @@ extension CanvasStore {
             : try db.query(
                 """
                 SELECT l.id, l.content, a.notebook, a.title, a.page,
-                       (SELECT count(*) FROM pages p WHERE p.notebook = a.notebook AND p.id <= a.page),
+                       (SELECT folio FROM pages WHERE id=a.page),
                        a.revision, l.x, l.y, l.width, l.height
                 FROM handwriting_lines l JOIN active_handwriting a ON a.page = l.page
                     JOIN handwriting_jobs j ON j.page = a.page AND j.revision = a.revision AND j.rule = l.rule
                 WHERE j.state = 'completed' AND j.rule = ? AND instr(l.search_key, ?) > 0
-                ORDER BY a.opened DESC, a.page, l.y, l.x
+                ORDER BY a.opened DESC, 6, l.y, l.x
                 """, [.text(rule), .text(key)]
             ) { stmt in
                 let row = SQLRow(stmt)

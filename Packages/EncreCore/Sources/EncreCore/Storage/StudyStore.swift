@@ -10,7 +10,7 @@ extension CanvasStore {
                    COALESCE(j.attempts, 0), j.message, COALESCE(j.matches, 0)
             FROM active_samples a LEFT JOIN analysis_jobs j
                  ON a.page = j.page AND a.revision = j.revision AND j.rule = ?
-            ORDER BY a.opened DESC, a.page
+            ORDER BY a.opened DESC, a.page_number
             """, [.integer(LocalSample.version)]
         ) { stmt in
             let row = SQLRow(stmt)
@@ -28,7 +28,7 @@ extension CanvasStore {
                    CASE WHEN j.revision=a.revision THEN j.attempts END,
                    CASE WHEN j.revision=a.revision THEN j.message END,
                    CASE WHEN j.revision=a.revision THEN j.matches END,a.page_number
-            FROM learning_jobs j JOIN study_pages a ON a.page=j.page ORDER BY a.opened DESC,a.page
+            FROM learning_jobs j JOIN study_pages a ON a.page=j.page ORDER BY a.opened DESC,a.page_number
             """
         ) { stmt in
             let row = SQLRow(stmt)
@@ -55,7 +55,7 @@ extension CanvasStore {
               AND (pc.question IS NOT NULL OR NOT EXISTS(SELECT 1 FROM paper_cards m WHERE m.question=q.id))
               AND (r.question IS NULL OR (r.active=1 AND q.revision=a.revision))
               AND (q.decision = 'accepted' OR (q.revision = a.revision AND (q.evidence IS NOT NULL OR q.rule = ?)))
-            ORDER BY a.opened DESC, a.page, q.y, q.x
+            ORDER BY a.opened DESC, a.page_number, q.y, q.x
             """, [.integer(LocalSample.version)]
         ) { stmt in
             let row = SQLRow(stmt)

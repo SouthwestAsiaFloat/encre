@@ -54,7 +54,7 @@ extension CanvasStore {
             FROM paused t JOIN review_points r ON r.notebook=t.notebook AND r.topic=t.topic
             JOIN point_sources s ON s.question=r.question
             JOIN study_pages a ON a.page=s.page AND a.revision=s.revision
-            ORDER BY a.notebook,r.topic,a.page,r.question
+            ORDER BY a.notebook,r.topic,a.page_number,r.question
             """
         ) { stmt in
             let row = SQLRow(stmt)

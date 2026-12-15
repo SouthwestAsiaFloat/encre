@@ -30,9 +30,10 @@ public actor CanvasStore {
     public func pages(in notebook: Int64) throws -> [Page] {
         try database().query(
             """
-            SELECT id, paper, EXISTS(SELECT 1 FROM sample_pages s WHERE s.page = p.id),
-                   (SELECT position FROM pdf_pages WHERE page = p.id)
-            FROM pages p WHERE notebook = ? ORDER BY id
+            SELECT p.id, paper, EXISTS(SELECT 1 FROM sample_pages s WHERE s.page = p.id),
+                   f.position, p.tint, p.spacing, p.bookmark, f.attachment, d.photo
+            FROM pages p LEFT JOIN pdf_pages f ON f.page=p.id
+            LEFT JOIN attachments d ON d.id=f.attachment WHERE p.notebook = ? ORDER BY p.folio
             """, [.integer(notebook)]
         ) {
             row in
@@ -40,7 +41,13 @@ public actor CanvasStore {
                 throw StorageError("无法识别纸张类型")
             }
             return Page(
-                id: sqlite3_column_int64(row, 0), paper: paper, isSample: sqlite3_column_int(row, 2) != 0,
+                id: sqlite3_column_int64(row, 0),
+                style: PaperStyle(paper, rgb: UInt32(truncatingIfNeeded: SQLRow(row).integer(4)),
+                                  spacing: PaperStyle.Spacing(rawValue: SQLRow(row).text(5)) ?? .standard),
+                bookmarked: SQLRow(row).integer(6) != 0,
+                attachmentID: SQLRow(row).isNull(7) ? nil : SQLRow(row).integer(7),
+                isPhoto: SQLRow(row).integer(8) != 0,
+                isSample: sqlite3_column_int(row, 2) != 0,
                 pdfIndex: SQLRow(row).isNull(3) ? nil : Int(SQLRow(row).integer(3)))
         }
     }
@@ -128,7 +135,8 @@ public actor CanvasStore {
         let db = try database()
         try db.transaction { db in
             try db.run(
-                "UPDATE pages SET paper = ? WHERE id = ?", [.text(paper.rawValue), .integer(page)],
+                "UPDATE pages SET paper = ? WHERE id = ? AND NOT EXISTS(SELECT 1 FROM pdf_pages WHERE page=pages.id)",
+                [.text(paper.rawValue), .integer(page)],
                 requireChange: true)
             try touch(page, in: db)
         }
@@ -148,7 +156,7 @@ public actor CanvasStore {
         return cleaned
     }
 
-    private func touch(_ page: Int64, in db: Connection) throws {
+    func touch(_ page: Int64, in db: Connection) throws {
         try db.run(
             "UPDATE notebooks SET modified = ? WHERE id = (SELECT notebook FROM pages WHERE id = ?)",
             [.date(.now), .integer(page)], requireChange: true)
@@ -229,7 +237,9 @@ public actor CanvasStore {
                       attempts INTEGER NOT NULL, reason TEXT NOT NULL)
                     """)
                 try db.run("PRAGMA user_version=13")
-            case 13: break
+                fallthrough
+            case 13: try migrateWriting(in: db)
+            case 14: break
             default: throw StorageError("数据库版本较新，请升级 Encre 后重试")
             }
         }

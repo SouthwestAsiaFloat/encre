@@ -237,7 +237,7 @@ extension CanvasStore {
                 SELECT s.id,s.page,s.revision,s.status,COALESCE(p.attempts,0)
                 FROM study_segments s JOIN study_pages a ON a.page=s.page
                 LEFT JOIN study_progress p ON p.segment=s.id
-                WHERE a.notebook=? AND a.revision=s.revision AND s.status!='local' AND (?=1 OR s.status NOT IN ('ink','inkGap')) ORDER BY s.page,s.position
+                WHERE a.notebook=? AND a.revision=s.revision AND s.status!='local' AND (?=1 OR s.status NOT IN ('ink','inkGap')) ORDER BY a.page_number,s.position
                 """, key + [.integer(visual ? 1 : 0)]) { stmt in
                     let row = SQLRow(stmt)
                     return (id: row.integer(0), page: row.integer(1), revision: row.integer(2), status: row.text(3), attempts: Int(row.integer(4)))
@@ -533,7 +533,7 @@ extension CanvasStore {
             JOIN study_pages a ON s.page=a.page AND s.revision=a.revision WHERE (?=0 OR a.notebook=?)
             AND NOT EXISTS (SELECT 1 FROM goal_sources b JOIN study_segments t ON t.id=b.segment
                 JOIN pages p ON p.id=t.page WHERE b.goal=g.id AND t.revision!=p.revision)
-            ORDER BY g.id,s.page,s.position
+            ORDER BY g.id,a.page_number,s.position
             """, [.integer(book ?? 0), .integer(book ?? 0)]) { stmt -> StudyCoverage.Goal in
                 let r = SQLRow(stmt)
                 let e = try JSONDecoder().decode(Evidence.self, from: r.data(6))

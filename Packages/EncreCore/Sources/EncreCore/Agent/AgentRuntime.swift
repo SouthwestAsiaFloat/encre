@@ -20,7 +20,7 @@ public actor AgentRuntime {
     private let outline: PageIndexer?
     public nonisolated let outlineVersion: OutlineVersion?
     private var outlineDiscovery: Set<Discovery> = []
-    private var document: (book: Int64, bytes: Data)?
+    private var document: (book: Int64, attachment: Int64?, bytes: Data)?
     private let settle: TimeInterval
     private var active = false
     private var anotherPass = false
@@ -259,11 +259,12 @@ public actor AgentRuntime {
     private func printedLayout(_ job: AnalysisJob, index: Int, using engine: LearningEngine) async throws -> PrintLayout {
         if let cached = try await store.layout(page: job.pageID, parser: engine.parser) { return cached }
         let pdf: Data
-        if let document, document.book == job.notebookID {
+        let attachment = try await store.attachment(for: job.pageID)
+        if let document, document.book == job.notebookID, document.attachment == attachment {
             pdf = document.bytes
         } else {
             pdf = try await store.pdfOriginal(page: job.pageID)
-            document = (job.notebookID, pdf)
+            document = (job.notebookID, attachment, pdf)
         }
         let layout = try await engine.read(pdf, index)
         try await store.cache(layout, page: job.pageID, parser: engine.parser)

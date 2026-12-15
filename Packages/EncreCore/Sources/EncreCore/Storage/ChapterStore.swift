@@ -89,9 +89,9 @@ extension CanvasStore {
         let book = SQLValue.integer(job.notebookID), page = SQLValue.integer(job.pageID)
         let rows = try db.query("""
             WITH nearby AS (
-              SELECT * FROM (SELECT id,revision FROM pages WHERE notebook=? AND id<=? ORDER BY id DESC LIMIT 3)
+              SELECT * FROM (SELECT id,revision,folio FROM pages WHERE notebook=? AND folio<=(SELECT folio FROM pages WHERE id=?) ORDER BY folio DESC LIMIT 3)
               UNION ALL
-              SELECT * FROM (SELECT id,revision FROM pages WHERE notebook=? AND id>? ORDER BY id LIMIT 2)
+              SELECT * FROM (SELECT id,revision,folio FROM pages WHERE notebook=? AND folio>(SELECT folio FROM pages WHERE id=?) ORDER BY folio LIMIT 2)
             )
             SELECT p.id,p.revision,e.boundary,h.ready,c.id,c.rule FROM nearby p
             LEFT JOIN outline_edits e ON e.page=p.id
@@ -99,7 +99,7 @@ extension CanvasStore {
             LEFT JOIN handwriting_jobs h ON h.page=p.id AND h.rule=? AND h.revision=p.revision
               AND h.state='completed' AND NOT EXISTS(SELECT 1 FROM pdf_pages f WHERE f.page=p.id)
               AND NOT EXISTS(SELECT 1 FROM sample_pages s WHERE s.page=p.id)
-            ORDER BY p.id
+            ORDER BY p.folio
             """, [book, page, book, page, .text(rule)]) { stmt in
                 let r = SQLRow(stmt)
                 return (id: r.integer(0), revision: r.integer(1), boundary: r.integer(2),

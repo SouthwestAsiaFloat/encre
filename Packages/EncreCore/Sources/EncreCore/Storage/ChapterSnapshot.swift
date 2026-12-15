@@ -25,7 +25,7 @@ struct ChapterSnapshot: Sendable {
             LEFT JOIN outline_jobs o ON o.page=p.id AND o.rule=? AND o.revision=p.revision
             LEFT JOIN handwriting_jobs h ON h.page=p.id AND h.rule=? AND h.revision=p.revision
             LEFT JOIN chapter_readings c ON c.page=p.id AND c.rule=?
-            WHERE p.notebook=? ORDER BY p.id
+            WHERE p.notebook=? ORDER BY p.folio
             """, [.text(version.rule), .text(version.handwriting ?? ""), .text(version.chapterRule), .integer(book)]
         ) { statement in
             let row = SQLRow(statement)

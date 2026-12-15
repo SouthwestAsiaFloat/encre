@@ -257,7 +257,7 @@ private func item(_ text: String) throws -> RecognizedLine {
         #expect(try await reopened.studyOverview() == before)
         #expect(try await reopened.drawing(for: page).revision == 1)
         #expect(try await reopened.drawing(for: page).data == job.drawing)
-        #expect(try db.query("PRAGMA user_version") { SQLRow($0).integer(0) } == [13])
+        #expect(try db.query("PRAGMA user_version") { SQLRow($0).integer(0) } == [14])
         #expect(try db.query("PRAGMA foreign_key_check") { SQLRow($0).text(0) }.isEmpty)
     }
 }

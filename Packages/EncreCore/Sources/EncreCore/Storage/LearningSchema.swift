@@ -91,10 +91,12 @@ extension CanvasStore {
         guard
             let data = try database().query(
                 """
-                SELECT b.original FROM pdf_books b JOIN pages p ON p.notebook=b.notebook
-                    JOIN pdf_pages f ON f.page=p.id WHERE p.id=?
+                SELECT CASE WHEN f.attachment IS NULL THEN b.original ELSE d.original END
+                FROM pdf_pages f JOIN pages p ON p.id=f.page
+                LEFT JOIN pdf_books b ON b.notebook=p.notebook
+                LEFT JOIN attachments d ON d.id=f.attachment WHERE f.page=?
                 """, [.integer(page)], map: { SQLRow($0).data(0) }
-            ).first
+            ).first, !data.isEmpty
         else {
             throw StorageError("缺少教材原件")
         }

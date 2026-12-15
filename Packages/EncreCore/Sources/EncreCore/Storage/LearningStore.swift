@@ -174,7 +174,7 @@ extension CanvasStore {
     func linkedNotes(in db: Connection) throws -> [Int64: HandwritingMatch] {
         let rows = try db.query(
             """
-            SELECT r.question,p.notebook,n.title,p.id,(SELECT count(*) FROM pages b WHERE b.notebook=n.id AND b.id<=p.id),
+            SELECT r.question,p.notebook,n.title,p.id,p.folio,
                    r.revision,p.revision,r.region,r.content,l.id,n.archived
             FROM question_links r JOIN pages p ON p.id=r.page JOIN notebooks n ON n.id=p.notebook
             LEFT JOIN handwriting_lines l ON l.page=r.page AND l.signature=r.signature
