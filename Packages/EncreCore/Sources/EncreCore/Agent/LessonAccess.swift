@@ -31,6 +31,12 @@ public final class LessonAccess {
         self.init { try await $0.respond($1, key: $2) }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+        public static func offlineForUITesting() -> LessonAccess {
+            LessonAccess { _, _, _ in throw CloudLesson.Failure.refused }
+        }
+    #endif
+
     init(send: @escaping Send) { self.send = send }
 
     public func enable(

@@ -10,7 +10,11 @@ struct EncreApp: App {
         let store = CanvasStore(databaseURL: databaseURL)
         let handwriting = Handwriting.makeIndexer()
         let notes = handwriting ?? Handwriting.visionStudyIndexer()
-        let access = LessonAccess()
+        #if DEBUG && targetEnvironment(simulator)
+            let access = testID == nil ? LessonAccess() : LessonAccess.offlineForUITesting()
+        #else
+            let access = LessonAccess()
+        #endif
         let learning = LearningEngine(
             parser: 2, geometry: Handwriting.geometry, read: Textbook.layout,
             lesson: DeviceProposal.lesson, access: access, propose: DeviceProposal.generate)
@@ -25,6 +29,13 @@ struct EncreApp: App {
             ProcessInfo.processInfo.environment["ENCRE_TEST_DATABASE"].flatMap(UUID.init(uuidString:))
         }
     #endif
+
+    static func preference(_ name: String) -> String {
+        #if DEBUG && targetEnvironment(simulator)
+            if let id = testID { return name + "." + id.uuidString }
+        #endif
+        return name
+    }
 
     private static var databaseURL: URL {
         #if DEBUG && targetEnvironment(simulator)
@@ -42,7 +53,10 @@ struct EncreApp: App {
                 .preferredColorScheme(.light)
                 .task { await library.observe() }
                 .onChange(of: phase, initial: true) { _, phase in
-                    if phase == .background { library.access.stop() }
+                    if phase == .background { library.endSession() }
+                    if phase == .active, library.keychainIssue != nil {
+                        Task { await library.restoreConnection() }
+                    }
                     library.study.sceneChanged(phase)
                 }
         }

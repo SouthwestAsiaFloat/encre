@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct CanvasScreen: View {
     @Bindable var library: Library
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("pencilOnly") private var pencilOnly = UIPencilInteraction.prefersPencilOnlyDrawing
+    @AppStorage(EncreApp.preference("pencilOnly")) private var pencilOnly = UIPencilInteraction.prefersPencilOnlyDrawing
     @State private var ink = Ink.restore()
     @State private var reading = false
     @State private var focus = false
@@ -16,6 +16,9 @@ struct CanvasScreen: View {
     @State private var sidebar: Bool?
     @State private var learning = false
     @State private var outline = false
+    @State private var settings = false
+    @State private var studyAfterSettings = false
+    @State private var explicitStudy = false
 
     var body: some View {
         GeometryReader { size in
@@ -23,7 +26,11 @@ struct CanvasScreen: View {
             let visible = !focus && (sidebar ?? false)
             let shelf = Bookshelf(
                 library: library, editor: $editor, close: { sidebar = false },
-                selected: { if !wide { sidebar = false } }
+                selected: { if !wide { sidebar = false } },
+                settings: {
+                    if !wide { sidebar = false }
+                    settings = true
+                }
             )
             .frame(width: min(286, size.size.width * 0.9))
             HStack(spacing: 0) {
@@ -137,7 +144,14 @@ struct CanvasScreen: View {
             Text("保留纸张和教材背景。可在当前页撤销。")
         }
         .sheet(item: $library.export) { export in PDFShareSheet(export: export) }
-        .sheet(isPresented: $learning) { StudyHub(model: library.study, library: library) }
+        .sheet(isPresented: $settings, onDismiss: {
+            if studyAfterSettings { studyAfterSettings = false; openStudy(explicit: true) }
+        }) {
+            SettingsScreen(library: library, entry: .general, ink: $ink) { studyAfterSettings = true }
+        }
+        .sheet(isPresented: $learning, onDismiss: { library.endSession() }) {
+            StudyHub(model: library.study, library: library, explicitStudy: explicitStudy)
+        }
         .sheet(isPresented: $outline) {
             if let book = library.book {
                 NotebookOutlineView(library: library, book: book)
@@ -211,7 +225,8 @@ struct CanvasScreen: View {
                     Button("重命名", systemImage: "pencil") { editor = .rename(book) }
                     Button("归档笔记本", systemImage: "archivebox") { library.archive(book) }
                     Divider()
-                    Toggle("仅用 Apple Pencil 书写", isOn: $pencilOnly)
+                    Button("设置", systemImage: "gearshape") { settings = true }
+                        .accessibilityIdentifier("app.settings")
                     if !page.isSample, library.handwritingRule != nil, page.status == .saved {
                         Button("重新识别本页", systemImage: "text.viewfinder") { library.reindexPage() }
                             .accessibilityIdentifier("ink.reindex")
@@ -226,18 +241,20 @@ struct CanvasScreen: View {
             } else {
                 Style.wordmark
                 Spacer()
+                Button { settings = true } label: { symbol("gearshape") }
+                    .accessibilityLabel("设置").accessibilityIdentifier("app.settings")
                 studyButton
             }
         }
         .padding(.horizontal, 12).frame(minHeight: 50)
     }
 
-    private func openStudy() {
-        library.prepareStudy { learning = true }
+    private func openStudy(explicit: Bool = false) {
+        library.prepareStudy { explicitStudy = explicit; learning = true }
     }
 
     private var studyButton: some View {
-        Button(action: openStudy) {
+        Button(action: { openStudy() }) {
             HStack(spacing: 5) {
                 Image(systemName: library.access.provider == nil ? "rectangle.stack" : "icloud")
                 ViewThatFits {

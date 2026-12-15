@@ -29,6 +29,7 @@ struct Bookshelf: View {
     @Binding var editor: BookEditor?
     let close: () -> Void
     let selected: () -> Void
+    let settings: () -> Void
     @State private var query = ""
     @FocusState private var searching: Bool
     @State private var archived = false
@@ -47,6 +48,10 @@ struct Bookshelf: View {
             HStack {
                 Style.wordmark
                 Spacer()
+                Button("设置", systemImage: "gearshape") {
+                    searching = false
+                    settings()
+                }.labelStyle(.iconOnly).frame(width: 38, height: 40).accessibilityIdentifier("shelf.settings")
                 Button("关闭侧栏", systemImage: "sidebar.left", action: close)
                     .labelStyle(.iconOnly).frame(width: 38, height: 40)
             }
@@ -296,6 +301,7 @@ struct BookForm: View {
     let finish: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
+    @AppStorage(EncreApp.preference("newBookPaper")) private var defaultPaper = Paper.dots
     @State private var paper = Paper.dots
     @FocusState private var focused: Bool
     private var cleaned: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -328,7 +334,7 @@ struct BookForm: View {
                 }
             }
             .onAppear {
-                if case .rename(let book) = editor { title = book.title }
+                if case .rename(let book) = editor { title = book.title } else { paper = defaultPaper }
                 focused = true
             }
         }

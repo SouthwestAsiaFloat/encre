@@ -73,6 +73,105 @@ import XCTest
             }
         #endif
 
+        @MainActor func testNotebookSettingsAndModelConnection() {
+            let run = UUID().uuidString
+            launch(run)
+            func capture(_ name: String) {
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = name
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            tap("options")
+            tap("app.settings")
+            let item = app.switches["settings.eraser"].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertEqual(item.value as? String, "1")
+            item.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            capture("settings-home")
+            tap("settings.model")
+            let key = app.secureTextFields["lesson.key"]
+            XCTAssertTrue(key.waitForExistence(timeout: 5))
+            capture("model-entry")
+            XCTAssertFalse(app.buttons["lesson.enable"].isEnabled)
+            key.tap()
+            key.typeText("encre-ui-fixture-1234\n")
+            tap("lesson.enable")
+            XCTAssertTrue(app.buttons["lesson.try"].waitForExistence(timeout: 6))
+            capture("model-linked")
+            XCTAssertFalse(app.buttons["lesson.allow"].exists)
+            app.terminate()
+            launch(run)
+            tap("options")
+            tap("app.settings")
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertEqual(item.value as? String, "0")
+            tap("settings.model")
+            tap("lesson.try")
+            let pictures = app.switches["lesson.images"].firstMatch
+            XCTAssertTrue(pictures.waitForExistence(timeout: 6))
+            XCTAssertEqual(pictures.value as? String, "0")
+            XCTAssertFalse(app.switches["lesson.overview"].exists)
+            capture("model-permission")
+            tap("lesson.local")
+            XCTAssertTrue(app.buttons["lesson.settings"].waitForExistence(timeout: 6))
+            XCTAssertEqual(app.buttons["lesson.settings"].label, "仅在本机")
+            tap("lesson.settings")
+            tap("lesson.disconnect")
+            tap("移除密钥")
+            XCTAssertTrue(key.waitForExistence(timeout: 6))
+            app.terminate()
+            launch(run)
+            tap("study")
+            tap("lesson.settings")
+            XCTAssertTrue(key.waitForExistence(timeout: 6))
+        }
+
+        @MainActor func testSavedConsentAndRevocationOnBlankNotebook() {
+            let run = UUID().uuidString
+            launch(run)
+            tap("options")
+            tap("app.settings")
+            tap("settings.model")
+            let field = app.secureTextFields["lesson.key"]
+            XCTAssertTrue(field.waitForExistence(timeout: 6))
+            field.tap()
+            field.typeText("encre-ui-fixture-1234\n")
+            tap("lesson.enable")
+            XCTAssertTrue(app.buttons["lesson.try"].waitForExistence(timeout: 6))
+            // Relaunch before changing consent so keyboard animations cannot affect navigation.
+            app.terminate()
+            launch(run)
+            tap("library")
+            tap("shelf.settings")
+            tap("settings.model")
+            tap("lesson.privacy")
+            tap("lesson.changeScope")
+            tap("lesson.allow")
+            XCTAssertTrue(app.buttons["lesson.stop"].waitForExistence(timeout: 6))
+            app.terminate()
+            launch(run)
+            tap("study")
+            let service = app.buttons["lesson.settings"]
+            XCTAssertTrue(service.waitForExistence(timeout: 8))
+            let connected = app.buttons.matching(
+                NSPredicate(format: "identifier == 'lesson.settings' AND label == '通义千问'")).firstMatch
+            XCTAssertTrue(connected.waitForExistence(timeout: 6))
+            tap("lesson.settings")
+            tap("lesson.privacy")
+            tap("lesson.stop")
+            XCTAssertTrue(app.buttons["lesson.stop"].waitForNonExistence(timeout: 5))
+            app.terminate()
+            launch(run)
+            tap("study")
+            XCTAssertTrue(service.waitForExistence(timeout: 8))
+            XCTAssertEqual(service.label, "仅在本机")
+            tap("lesson.settings")
+            tap("lesson.disconnect")
+            tap("移除密钥")
+            XCTAssertTrue(field.waitForExistence(timeout: 6))
+        }
+
         @MainActor func testModelSettingsDoNotActivateWhenSelectingAService() throws {
             guard #available(iOS 26, *) else { throw XCTSkip("需要 iPadOS 26 或更高版本") }
             launch(UUID().uuidString)

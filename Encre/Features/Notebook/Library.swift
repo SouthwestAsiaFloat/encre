@@ -53,13 +53,96 @@ final class Library {
         self.handwritingRule = handwritingRule
     }
 
-    func enableLessons(_ provider: CloudLesson, key: String, notebook: Int64, includeChapter: Bool, automaticChapters: Bool, combinesPages: Bool, includeStudyContext: Bool, images: Bool, overview: Bool) async throws {
-        guard currentID == notebook, let page, !page.isSample, page.background == nil,
-            await page.flush(), currentID == notebook else { throw StudyError.outdated }
-        try await access.enable(provider, key: key, notebook: notebook, store: store, includeChapter: includeChapter,
-                                automaticChapters: automaticChapters, combinesPages: combinesPages, includeStudyContext: includeStudyContext,
-                                render: images ? Handwriting.renderEvidence : nil, allowOverview: overview, arrange: InkPanel.arrange)
-        if currentID != notebook { access.stop() }
+    let keychain = ModelKeychain(account: EncreApp.preference("default"))
+    private(set) var connection: ModelConnection?
+    private(set) var permission: LessonPermission?
+    private(set) var keychainIssue: String?
+    @ObservationIgnored private var session = UUID()
+
+    var canUseModel: Bool {
+        currentID != nil && page?.isSample == false && page?.background == nil && canReadNotes
+    }
+
+    func endSession() {
+        session = UUID()
+        if access.provider != nil { study.cancelPaper() }
+        access.stop()
+    }
+
+    func restoreConnection() async {
+        do {
+            let saved = try await keychain.connection()
+            if saved != connection { endSession() }
+            connection = saved
+            keychainIssue = nil
+            await loadPermission()
+        } catch {
+            endSession()
+            connection = nil
+            permission = nil
+            keychainIssue = error.localizedDescription
+        }
+    }
+
+    private func loadPermission() async {
+        permission = nil
+        guard let connection, let currentID else { return }
+        let saved = try? await store.permission(in: currentID, connection: connection.id)
+        if self.currentID == currentID, self.connection == connection { permission = saved }
+    }
+
+    func connect(_ service: CloudLesson, token: String) async throws {
+        let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        #if DEBUG && targetEnvironment(simulator)
+            if EncreApp.testID != nil {
+                // UI tests must never send a credential or contact a provider.
+                guard key == "encre-ui-fixture-1234" else { throw CloudLesson.ConnectionError.key }
+            } else { try await service.verify(key: key) }
+        #else
+            try await service.verify(key: key)
+        #endif
+        try Task.checkCancellation()
+        let next = try await keychain.replace(service: service, key: key)
+        endSession()
+        connection = next
+        permission = nil
+        keychainIssue = nil
+    }
+
+    func disconnect() async throws {
+        endSession()
+        try await keychain.remove()
+        connection = nil
+        permission = nil
+        keychainIssue = nil
+    }
+
+    func decide(_ scope: LessonPermission, book: Int64, connection: ModelConnection) async throws {
+        guard currentID == book, self.connection == connection else { throw StudyError.outdated }
+        endSession()
+        try await store.setPermission(scope, in: book, connection: connection.id)
+        guard currentID == book, self.connection == connection else { throw StudyError.outdated }
+        permission = scope
+    }
+
+    /// Activation is restricted to a visible study session. Restoring a key never starts a request.
+    func activateLessons() async throws {
+        guard canUseModel, let book = currentID, let page, let connection,
+              let permission, permission != .local else { throw StudyError.outdated }
+        let ticket = session
+        let key = try await keychain.key(for: connection)
+        guard await page.flush(), session == ticket, currentID == book,
+              self.connection == connection, self.permission == permission,
+              !Task.isCancelled else { throw CancellationError() }
+        study.cancelPaper()
+        try await access.enable(connection.service, key: key, notebook: book, store: store,
+            combinesPages: true, includeStudyContext: true,
+            render: permission == .text ? nil : Handwriting.renderEvidence,
+            allowOverview: permission == .fullPage, arrange: InkPanel.arrange)
+        guard session == ticket, currentID == book, !Task.isCancelled else {
+            access.stop()
+            throw CancellationError()
+        }
     }
 
     func observe() async {
@@ -109,6 +192,7 @@ final class Library {
                 }
             #endif
             self.books = try await self.store.notebooks()
+            await self.restoreConnection()
             self.loaded = true
             try await self.openFirst()
         }
@@ -163,6 +247,9 @@ final class Library {
             throw StudyError.outdated
         }
         try Task.checkCancellation()
+        #if DEBUG && targetEnvironment(simulator)
+            if EncreApp.testID != nil { throw DeepSeekError.invalidInput }
+        #endif
         let result = try await selection.send(apiKey: key)
         guard currentID == book, selection.isCurrent(in: try await outline(for: book)) else {
             throw StudyError.outdated
@@ -226,7 +313,8 @@ final class Library {
                 self.cached.removeAll()
                 self.original = nil
                 self.study.cancelPaper()
-                self.access.stop()
+                self.endSession()
+                self.permission = nil
                 self.currentID = nil
                 self.pages = []
                 try await self.openFirst()
@@ -325,9 +413,10 @@ final class Library {
         pages = list
         defaultStyle = paper
         navigation += 1
-        if currentID != id {
+        let switching = currentID != id
+        if switching {
             study.cancelPaper()
-            access.stop()
+            endSession()
             if target.pdfIndex == nil { original = nil }
             cached.removeAll()
         }
@@ -335,6 +424,7 @@ final class Library {
         cached[next.id] = next
         currentID = id
         page = next
+        if switching { await loadPermission() }
         if target.isSample {
             study.wake()
         } else if next.status != .blank {

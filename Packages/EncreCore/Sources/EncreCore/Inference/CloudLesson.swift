@@ -137,14 +137,69 @@ public enum CloudLesson: String, Codable, Sendable, CaseIterable {
             }
     }
 
+    public enum ConnectionError: LocalizedError {
+        case key, unavailable, limited
+
+        public var errorDescription: String? {
+            switch self {
+            case .key: "密钥无效或没有访问权限。请核对服务和 API Key。"
+            case .unavailable: "暂时无法连接模型服务，请检查网络后重试。"
+            case .limited: "请求过于频繁或额度不足，请稍后重试。"
+            }
+        }
+    }
+
+    /// Only request the provider's catalog. No generation, notebook identifier or user content.
+    func catalogRequest(key: String) throws -> URLRequest {
+        guard Self.valid(key) else { throw ConnectionError.key }
+        let path: String
+        switch self {
+        case .qwen: path = "/api/v1/models"
+        case .deepseek: path = "/models"
+        case .hydrogen, .gemini: path = "/v1beta/models"
+        }
+        guard let url = URL(string: path, relativeTo: endpoint)?.absoluteURL else {
+            throw ConnectionError.unavailable
+        }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        authorize(&request, key: key)
+        return request
+    }
+
+    private func authorize(_ request: inout URLRequest, key: String) {
+        if google { request.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
+        else { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+    }
+
+    func checkCatalog(_ bytes: Data, status: Int) throws {
+        switch status {
+        case 400, 401, 403: throw ConnectionError.key
+        case 429: throw ConnectionError.limited
+        case 200: break
+        default: throw ConnectionError.unavailable
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+            throw ConnectionError.unavailable
+        }
+        let output = object["output"] as? [String: Any]
+        let list = google ? object["models"] : (output?["models"] ?? object["data"])
+        guard let models = list as? [[String: Any]], !models.isEmpty else { throw ConnectionError.unavailable }
+    }
+
+    public func verify(key: String) async throws {
+        let request = try catalogRequest(key: key)
+        let (bytes, response) = try await Self.session.data(for: request)
+        try Task.checkCancellation()
+        try checkCatalog(bytes, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
     func send(_ body: Data, key: String) async throws -> Data {
         guard body.count <= 1_360_000, Self.valid(key) else { throw Failure.invalid }
         var request = URLRequest(url: endpoint)
         request.httpBody = body
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if google { request.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
-        else { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+        authorize(&request, key: key)
         try Task.checkCancellation()
         let (bytes, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

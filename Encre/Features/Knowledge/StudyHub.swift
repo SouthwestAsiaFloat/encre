@@ -14,7 +14,13 @@ struct StudyHub: View {
     @State private var section = Section.suggestions
     @State private var editing: StudyQuestion?
     @State private var selectedTab = false
+    let explicitStudy: Bool
+    @AppStorage(EncreApp.preference("automaticStudy")) private var automatic = true
     @State private var choosingModel = false
+    @State private var confirmScope = false
+    @State private var resumeAfterSettings = false
+    @State private var generationTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var phase
 
     private var hasAutomaticCards: Bool {
         model.overview?.cards.contains {
@@ -110,18 +116,27 @@ struct StudyHub: View {
             }
             .task {
                 await model.refresh()
-                preparePaper()
+                guard !Task.isCancelled else { return }
+                preparePaper(generate: automatic || explicitStudy)
             }
-            .onChange(of: library.access.combinesPages) { _, enabled in
-                if enabled {
-                    model.cancelPaper()
-                    preparePaper()
-                }
+            .onDisappear { generationTask?.cancel() }
+            .onChange(of: phase) { _, phase in
+                if phase == .background { generationTask?.cancel() }
             }
             .onChange(of: hasAutomaticCards, initial: true) { _, ready in
                 if ready && !selectedTab && editing == nil { section = .review }
             }
-            .sheet(isPresented: $choosingModel) { LessonSettings(library: library) }
+            .sheet(isPresented: $choosingModel, onDismiss: {
+                confirmScope = false
+                if resumeAfterSettings {
+                    resumeAfterSettings = false
+                    preparePaper()
+                }
+            }) {
+                SettingsScreen(library: library, entry: confirmScope ? .consent : .model) {
+                    resumeAfterSettings = true
+                }
+            }
             .sheet(item: $editing) { item in
                 QuestionEditor(item: item, library: library)
             }
@@ -139,10 +154,35 @@ struct StudyHub: View {
         .tint(Style.accent)
     }
 
-    private func preparePaper() {
-        if let id = library.currentID, library.page?.isSample == false, library.page?.background == nil,
-           library.canReadNotes {
+    private func preparePaper(generate: Bool = true) {
+        guard let id = library.currentID, library.canUseModel else { return }
+        generationTask?.cancel()
+        guard generate, library.connection != nil else {
+            model.preparePaper(id, access: library.access, generate: generate)
+            return
+        }
+        guard let permission = library.permission else {
+            model.preparePaper(id, access: library.access, generate: false)
+            confirmScope = true
+            choosingModel = true
+            return
+        }
+        if permission == .local {
             model.preparePaper(id, access: library.access)
+            return
+        }
+        generationTask = Task {
+            do {
+                guard phase == .active else { return }
+                if library.access.provider == nil { try await library.activateLessons() }
+                guard !Task.isCancelled, phase == .active, library.currentID == id else { return }
+                model.preparePaper(id, access: library.access)
+            } catch is CancellationError {
+            } catch {
+                if !Task.isCancelled, phase == .active {
+                    model.issue = "暂时无法开启云端出题，请检查密钥或笔记保存状态。已有复习题仍可使用。"
+                }
+            }
         }
     }
 
@@ -193,10 +233,10 @@ struct StudyHub: View {
                         Text("\(item.reason) · \(item.count) 段").foregroundStyle(.secondary)
                     }
                     if info.pending > 0 || info.uncertain > 0 || model.paperMessage != nil {
-                        if library.access.combinesPages || (library.access.provider == nil && DeviceProposal.available) {
-                            Button("继续组卷", action: preparePaper).accessibilityIdentifier("paper.resume")
+                        if library.connection != nil || DeviceProposal.available {
+                            Button("继续组卷") { preparePaper() }.accessibilityIdentifier("paper.resume")
                         } else {
-                            Button("选择整批出题模型") { choosingModel = true }
+                            Button("设置大模型") { choosingModel = true }
                         }
                     }
                 }.font(.subheadline).studyPanel()
@@ -659,171 +699,6 @@ private struct QuestionEditor: View {
                             || link?.source.isCurrent == false || library.study.busy)
                 }
             }
-        }
-    }
-}
-
-private struct LessonSettings: View {
-    let library: Library
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
-    @State private var choice: CloudLesson?
-    @State private var includeChapter = false
-    @State private var includeStudyContext = false
-    @State private var automaticChapters = false
-    @State private var combinesPages = false
-    @State private var images = false
-    @State private var overview = false
-    @State private var key = ""
-    @State private var problem = false
-    @State private var pending = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                if let service = library.access.provider {
-                    Section("本次云端出题") {
-                        LabeledContent("接收方", value: service.recipient)
-                        LabeledContent("笔记本", value: library.book?.title ?? "")
-                        if library.access.allowsInk {
-                            LabeledContent(library.access.allowsOverview ? "局部及整页笔迹" : "局部笔迹", value: "还可发送 \(library.access.imagesLeft) 张")
-                        }
-                        LabeledContent("跨页整批组卷", value: library.access.combinesPages ? "已开启" : "未开启")
-                        if library.access.combinesPages {
-                            LabeledContent("页面与章节语境", value: library.access.includesStudyContext ? "已开启" : "未开启")
-                        }
-                        LabeledContent(library.access.combinesPages ? "索引语种提示" : "额外参考本章", value: library.access.includesChapter ? "已开启" : "未开启")
-                        LabeledContent("云端自动分章", value: library.access.automaticChapters ? "已开启" : "未开启")
-                        LabeledContent("剩余请求", value: String(library.access.remaining))
-                        Button("停止发送，切回本机", role: .destructive) {
-                            library.study.cancelPaper()
-                            library.access.stop()
-                            choice = nil
-                        }.accessibilityIdentifier("lesson.stop")
-                        Text("切换笔记本或退到后台也会停止。已经发出的请求无法收回。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                } else {
-                    if choice == nil {
-                        Section("本机出题") {
-                            Label("仅在本机", systemImage: "checkmark.circle.fill").foregroundStyle(Style.accent)
-                            Text(DeviceProposal.lesson.isAvailable
-                                ? "本机模型在停笔后整理章节。打开学习时，将本书的多页增量与待补内容一起分析，按学习目标出题、核对并加入复习。"
-                                : "本机模型目前不可用。可识别的词义、定义和填空仍会由本地规则出题。")
-                        }
-                    }
-                    if let book = library.book, let page = library.page, !page.isSample,
-                        page.background == nil, library.canReadNotes {
-                        Section("可选云模型 · 只用于「\(book.title)」") {
-                            Picker("服务", selection: $choice) {
-                                Text("选择服务").tag(CloudLesson?.none)
-                                ForEach(CloudLesson.selectable, id: \.self) { service in
-                                    Text(service.name).tag(CloudLesson?.some(service))
-                                }
-                            }
-                            .accessibilityIdentifier("lesson.service")
-                            .disabled(pending)
-                            .onChange(of: choice) { key = ""; problem = false; includeChapter = false; includeStudyContext = false; automaticChapters = false; combinesPages = false; images = false; overview = false }
-                            if let choice {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    Text("\(choice.recipient) · \(choice.rawValue)").fontWeight(.medium)
-                                    if combinesPages {
-                                        Text("整批组卷为试用功能，模型核对后仍可能出现错误。请对照原文，有疑问可将题目退回待补。")
-                                        Text("开启即向该服务发送本书自上次组卷以来和待补的普通手写转写，可能跨日、跨页，包括开启前的历史缺口。以后在本次授权内打开学习也会组卷。每轮最多 4 组，每组至多 20 段与 2 段旧邻文（含同页必要前提），共 4800 字节。")
-                                        Text("会发送相对页序、旁注和同一模型本轮生成的知识点、练习方向与必答成分、题目、独立作答和审题意见，用于回查、组卷及一次补题。有效题自动加入复习。仅主动请求点评时发送你的作答。图片另行选择。不发送书名、教材或复习记录。")
-                                    } else {
-                                        Text("同意后，普通页保存并停笔时会发送待处理的手写转写、旁注和位置。每批至多 4 段及 2 段邻文，首次处理或重新识别可能包含旧内容。")
-                                        Text("每批最多请求两次，先出题，再把片段和草稿交给同一服务审题。主动请求点评时才会发送该题、参考答案和你的作答。不会发送原图、书名、教材或复习记录。")
-                                    }
-                                    Text("本次共限 \(LessonAccess.limit) 次请求，可能收费。密钥仅保留在内存中，切换笔记本、进入后台或请求失败后自动关闭。")
-                                }
-                                .font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                                Toggle("跨页整批组卷（含历史待补）", isOn: $combinesPages)
-                                    .accessibilityIdentifier("lesson.collection").disabled(pending)
-                                    .onChange(of: combinesPages) { includeChapter = false; includeStudyContext = false; automaticChapters = false; images = false; overview = false }
-                                if combinesPages {
-                                    Toggle("参考索引中的语种", isOn: $includeChapter)
-                                        .accessibilityIdentifier("lesson.language").disabled(pending)
-                                        .onChange(of: includeChapter) { if includeChapter { includeStudyContext = false } }
-                                    Text("只将来源页手动章名或同一模型分章中明确的语种名称用于出题。语言写在公开题面，随题发送给本次服务求解和审题。不会把章名或摘要交给解题模型。无可靠索引时不添加。")
-                                        .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                                }
-                                if combinesPages {
-                                    Toggle("参考页面与章节语境", isOn: $includeStudyContext)
-                                        .accessibilityIdentifier("lesson.context").disabled(pending)
-                                        .onChange(of: includeStudyContext) { if includeStudyContext { includeChapter = false } }
-                                    Text("仅本次前台，向\(choice.recipient)发送本书普通手写页的章名、页面主题、范围、语种、同章相邻关系和相关页共同关键词，可能含旧笔记原词或手动标题。每次请求最多 6 个来源页的提示，共 1600 字节。用于看图理解结构、提炼、组卷与审题，独立试答只看公开题面和选项。不会发送整本索引。可随时停止，已发送的内容无法收回。")
-                                        .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                                }
-                                if combinesPages {
-                                    Toggle("允许发送局部笔迹图", isOn: $images)
-                                        .accessibilityIdentifier("lesson.images").disabled(pending)
-                                        .onChange(of: images) { if !images { overview = false } }
-                                    if images {
-                                        Toggle("也允许发送对应整页", isOn: $overview)
-                                            .accessibilityIdentifier("lesson.overview").disabled(pending)
-                                        Text("仅本次前台，向\(choice.recipient)发送同意时已保存的待处理页布局、各段笔画数、页面修订标记和最多 \(LessonAccess.imageLimit) 张笔迹图，计入请求限额。不发可编辑笔画轨迹。局部包含行、旁注和紧邻墨迹，单张最多占纸面 40%。允许整页后可发送完整原页及本页区域位置，按需放大或拼合局部。整页可能包含无关私密内容。结构和核对结果保存在本机，仅在同等授权下复用。未解决的段落会在有授权时继续核对。修改后的页须重新授权看图。可在这里停止，已发送的内容无法收回。")
-                                            .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                                if !combinesPages {
-                                    Toggle("额外参考本章", isOn: $includeChapter)
-                                        .accessibilityIdentifier("lesson.chapter")
-                                        .onChange(of: includeChapter) { if !includeChapter { automaticChapters = false } }
-                                        .disabled(pending)
-                                    Text("开启后，出题和审题还可发送本章标题（最多 48 字，可能取自手写原文）、最多 3 个主题词，以及从同页和同章手写内容推测的语言。仅本次授权有效。")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                if (includeChapter || combinesPages), library.handwritingRule != nil {
-                                    Toggle("云端自动分章", isOn: $automaticChapters)
-                                        .accessibilityIdentifier("lesson.automatic")
-                                        .disabled(pending)
-                                    Text("另行同意后，停笔时可额外向\(choice.recipient)发一次请求，发送新保存页及前后各最多 2 页的手写转写，每页最多 8 行、420 字，可能含旧笔记。章名及主题概括会保存在本机，可供同一模型出题和审题。计入本次总限额。")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                SecureField("本次使用的 API Key", text: $key)
-                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                    .keyboardType(.asciiCapable).submitLabel(.done)
-                                    .accessibilityIdentifier("lesson.key")
-                                if problem { Text("未能开启，请检查密钥格式和笔记保存状态。").foregroundStyle(.red) }
-                                Button("同意发送并开启本次云端出题") {
-                                    pending = true
-                                    Task {
-                                        defer { pending = false }
-                                        do {
-                                            try await library.enableLessons(
-                                                choice, key: key, notebook: book.id, includeChapter: includeChapter,
-                                                automaticChapters: automaticChapters, combinesPages: combinesPages,
-                                                includeStudyContext: includeStudyContext, images: images, overview: overview)
-                                            key = ""
-                                            if phase != .active { library.access.stop() }
-                                            dismiss()
-                                        } catch {
-                                            problem = true
-                                        }
-                                    }
-                                }
-                                .disabled(key.isEmpty || pending || phase != .active)
-                                .accessibilityIdentifier("lesson.enable")
-                            }
-                        }
-                    } else {
-                        Text("在支持笔迹识别的普通笔记页可以选择云模型。")
-                    }
-                }
-            }
-            .navigationTitle("出题模型")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }.disabled(pending).accessibilityIdentifier("lesson.done")
-                }
-            }
-            .interactiveDismissDisabled(pending)
-            .onChange(of: phase) { if phase == .background { key = ""; includeChapter = false; includeStudyContext = false; automaticChapters = false; combinesPages = false; images = false; overview = false } }
         }
     }
 }

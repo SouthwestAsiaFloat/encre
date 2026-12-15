@@ -1,14 +1,15 @@
 import EncreCore
 import SwiftUI
 
-/// Preview is immutable while a request is in flight. Neither approval nor the key survives dismissal.
+/// Each chapter request still requires explicit consent for the visible excerpts.
 struct DeepSeekPreview: View {
     let library: Library
     let outline: NotebookOutline
     @Environment(\.dismiss) private var dismiss
     @State private var start: Int
     @State private var end: Int
-    @State private var key = ""
+    @State private var configuring = false
+    @Environment(\.scenePhase) private var phase
     @State private var request: Task<Void, Never>?
     @State private var failure: String?
 
@@ -65,20 +66,23 @@ struct DeepSeekPreview: View {
                         }
                     }
                     Section {
-                        SecureField("本次使用的 DeepSeek API Key", text: $key)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .accessibilityIdentifier("deepseek.key")
+                        if let saved = library.connection, saved.service == .deepseek {
+                            Label("DeepSeek · •••• \(saved.suffix)", systemImage: "key")
+                                .foregroundStyle(Style.accent)
+                        } else {
+                            Button("连接 DeepSeek") { configuring = true }.accessibilityIdentifier("deepseek.settings")
+                        }
                         if request != nil {
                             ProgressView("正在核对主题与原文…")
                         } else {
                             Button("同意并发送这 \(selection.excerpts.count) 页", systemImage: "paperplane") {
                                 submit(selection)
                             }
-                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(library.connection?.service != .deepseek || phase != .active)
                             .accessibilityIdentifier("deepseek.send")
                         }
                     } footer: {
-                        Text("密钥仅用于本次请求，不保存到应用。关闭预览不会触发上传，失败不会自动重发。")
+                        Text("仅本次发送上述文字。关闭预览不会触发上传，失败不会自动重发。")
                     }
                 } else {
                     Text("该范围内暂无可用原文。")
@@ -106,19 +110,20 @@ struct DeepSeekPreview: View {
                 Text(failure ?? "")
             }
         }
-        .onDisappear {
-            request?.cancel()
-            key = ""
-        }
+        .sheet(isPresented: $configuring) { SettingsScreen(library: library, entry: .chapters) }
+        .onChange(of: phase) { _, phase in if phase == .background { request?.cancel() } }
+        .onDisappear { request?.cancel() }
     }
 
     private func submit(_ selection: DeepSeekSelection) {
         guard request == nil else { return }
-        let credential = key
-        key = ""
+        guard let connection = library.connection, connection.service == .deepseek else { return }
         request = Task {
             defer { request = nil }
             do {
+                let credential = try await library.keychain.key(for: connection)
+                guard phase == .active, library.connection == connection else { return }
+                try Task.checkCancellation()
                 try await library.requestReading(selection, book: outline.notebookID, key: credential)
                 dismiss()
             } catch {

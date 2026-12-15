@@ -239,7 +239,16 @@ public actor CanvasStore {
                 try db.run("PRAGMA user_version=13")
                 fallthrough
             case 13: try migrateWriting(in: db)
-            case 14: break
+                fallthrough
+            case 14:
+                try db.run("""
+                    CREATE TABLE IF NOT EXISTS lesson_permissions(
+                        notebook INTEGER PRIMARY KEY REFERENCES notebooks(id) ON DELETE CASCADE,
+                        connection TEXT NOT NULL, scope TEXT NOT NULL)
+                    """)
+                try db.run("PRAGMA user_version=15")
+                fallthrough
+            case 15: break
             default: throw StorageError("数据库版本较新，请升级 Encre 后重试")
             }
         }
