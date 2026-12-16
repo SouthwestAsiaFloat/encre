@@ -64,8 +64,7 @@ struct StudyHub: View {
                             if section != .history {
                                 conflicts(overview.conflicts.filter { $0.source.notebookID == library.currentID })
                             }
-                            if section != .history, let id = library.currentID, library.page?.background == nil,
-                               library.page?.isSample == false, library.canReadNotes {
+                            if section != .history, let id = library.currentID, library.canUseModel {
                                 paperPanel(id)
                             }
                             switch section {
@@ -167,6 +166,10 @@ struct StudyHub: View {
             choosingModel = true
             return
         }
+        if library.page?.background != nil && permission != .annotatedPages {
+            model.preparePaper(id, access: library.access, generate: false)
+            return
+        }
         if permission == .local {
             model.preparePaper(id, access: library.access)
             return
@@ -176,7 +179,7 @@ struct StudyHub: View {
                 guard phase == .active else { return }
                 if library.access.provider == nil { try await library.activateLessons() }
                 guard !Task.isCancelled, phase == .active, library.currentID == id else { return }
-                model.preparePaper(id, access: library.access)
+                model.preparePaper(id, access: library.access, focus: library.page?.id)
             } catch is CancellationError {
             } catch {
                 if !Task.isCancelled, phase == .active {
@@ -187,6 +190,13 @@ struct StudyHub: View {
     }
 
     @ViewBuilder private func paperPanel(_ id: Int64) -> some View {
+        if library.page?.background != nil, library.connection?.service == .deepseek,
+           library.permission != .annotatedPages, !model.composing {
+            Button("授权用原页和笔迹出题") {
+                confirmScope = true
+                choosingModel = true
+            }.accessibilityIdentifier("lesson.annotated").studyPanel()
+        }
         if model.composing {
             HStack {
                 ProgressView()

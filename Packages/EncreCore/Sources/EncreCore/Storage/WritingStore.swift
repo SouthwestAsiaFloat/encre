@@ -192,6 +192,7 @@ extension CanvasStore {
     }
 
     private func changedOrder(_ book: SQLValue, in db: Connection) throws {
+        try reconsiderMarkedPages(in: book, db: db)
         // In-flight chapter observations must not outlive a change in their neighbours.
         try db.run("DELETE FROM chapter_readings WHERE page IN (SELECT id FROM pages WHERE notebook=?)", [book])
         try db.run("DELETE FROM study_runs WHERE notebook=?", [book])

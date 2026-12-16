@@ -4,6 +4,7 @@ import Vision
 
 /// Geometry in the PDF's own coordinates → upright, bottom-left paper points. Only the last step flips y.
 struct Textbook {
+    static let layoutVersion: Int64 = 3
     enum Failure: LocalizedError {
         case unreadable, locked, noPage
         var errorDescription: String? {
@@ -150,14 +151,15 @@ struct Textbook {
         for token in string.split(whereSeparator: \.isWhitespace) {
             let range = NSRange(token.startIndex..<token.endIndex, in: string)
             guard NSMaxRange(range) <= count else { continue }
-            var rect = CGRect.null
-            for i in range.location..<NSMaxRange(range) {
-                let glyph = page.characterBounds(at: i).intersection(crop)
-                if !glyph.isEmpty { rect = rect.union(glyph) }
-            }
-            if !rect.isNull, let region = Self.normalized(rect.applying(transform), in: Paper.bounds) {
-                words.append(Fragment(String(token), at: region))
-            }
+            // PDFKit's glyph offsets can omit separators that are present in
+            // page.string. A union of individual glyphs can then span two lines.
+            // A text selection resolves the actual UTF-16 range in the page string.
+            guard let selection = page.selection(for: range),
+                  let resolved = selection.string, resolved == token else { continue }
+            let rect = selection.bounds(for: page).intersection(crop)
+            guard !rect.isEmpty, !rect.isInfinite,
+                  let region = Self.normalized(rect.applying(transform), in: Paper.bounds) else { continue }
+            words.append(Fragment(resolved, at: region))
         }
         return words
     }
@@ -188,5 +190,33 @@ struct Textbook {
             }
         }
         return words
+    }
+}
+
+import PencilKit
+
+extension Textbook {
+    /// In-memory export of a single approved revision. A photo is already stored
+    /// as a one-page PDF. Reuse the canvas crop, rotation and letterboxing.
+    @concurrent static func annotatedPage(original: Data, index: Int, ink: Data) async throws -> Data {
+        try autoreleasepool {
+            let background = try Textbook(original, index: index)
+            let drawing = try PKDrawing(data: ink)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let paper = Paper.bounds
+            let strokes = drawing.image(from: paper, scale: format.scale)
+            let image = UIGraphicsImageRenderer(bounds: paper, format: format).image { renderer in
+                UIColor.white.setFill()
+                renderer.fill(paper)
+                background.draw(in: renderer.cgContext)
+                strokes.draw(in: paper)
+            }
+            for quality: CGFloat in [0.9, 0.75, 0.6, 0.45] {
+                if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= 1_000_000 { return jpeg }
+            }
+            throw Failure.noPage
+        }
     }
 }

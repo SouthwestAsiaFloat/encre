@@ -24,7 +24,7 @@ final class StudyModel {
         reportBook = nil
     }
 
-    func preparePaper(_ id: Int64, access: LessonAccess, generate: Bool = true) {
+    func preparePaper(_ id: Int64, access: LessonAccess, generate: Bool = true, focus: Int64? = nil) {
         guard !composing else { return }
         cancelPaper()
         reportBook = id
@@ -46,8 +46,17 @@ final class StudyModel {
                 }
                 try Task.checkCancellation()
                 guard info.waiting == 0 else { throw StudyError.notReady }
-                if info.pending > 0 || access.allowsInk {
-                    _ = try await access.compose(in: id, store: store, index: runtime.outlineVersion, local: DeviceProposal.respond)
+                if access.automaticChapters, access.provider == .deepseek {
+                    try await runtime.prepareUnified(in: id, focus: focus, access: access, local: DeviceProposal.respond)
+                } else {
+                    if access.automaticChapters, let version = runtime.outlineVersion {
+                        try await access.refreshChapters(in: id, store: store, index: version, focus: focus)
+                        try Task.checkCancellation()
+                        guard access.notebook == id else { throw CancellationError() }
+                    }
+                    if info.pending > 0 || access.allowsInk {
+                        _ = try await access.compose(in: id, store: store, index: runtime.outlineVersion, local: DeviceProposal.respond)
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }

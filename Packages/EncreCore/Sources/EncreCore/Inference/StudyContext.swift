@@ -35,6 +35,22 @@ struct StudyContext: Encodable, Sendable {
                 ? safe(chapter.first.chapterName,48) : nil
             for p in pages {
                 try Task.checkCancellation()
+                if p.state == .unsupported, !p.isPDF, let rows = byPage[p.id],
+                   let row = rows.first, p.revision == slice.source(row.id).revision,
+                   let verified = p.insight, verified.method == method, verified.usable,
+                   order.contains(row.page) {
+                    let activeRows = rows.filter { !$0.context }
+                    let topics = verified.regions.filter { group in
+                        activeRows.allSatisfy { line in group.anchors.contains { $0.text == line.text } }
+                    }
+                    if !activeRows.isEmpty, topics.count == 1, let label = safe(topics[0].title, 24) {
+                        var cue = Self(page: row.page)
+                        cue.scope = label
+                        if try JSONEncoder().encode(result + [cue]).count <= limit { result.append(cue) }
+                        if result.count == 6 { return result }
+                    }
+                    continue
+                }
                 guard let rows = byPage[p.id], let row = rows.first, usable(p),
                       p.revision == slice.source(row.id).revision, let digest = p.digest,
                       order.contains(row.page), rows.contains(where: { !$0.text.isEmpty }) else { continue }
@@ -60,6 +76,23 @@ struct StudyContext: Encodable, Sendable {
                 if let insight = p.insight, !insight.usable && manual == nil { continue }
                 let topic = p.insight.flatMap {
                     $0.method == method && $0.usable && reliable($0.topic.quote) ? $0.topic : nil
+                }
+                // A mixed page has no single safe orientation. Only pass the label of
+                // the unique topic supported by every active line in this slice.
+                if p.inkTopics.count > 1 {
+                    guard p.insight?.method == method else { continue }
+                    let tags = p.inkTopics.filter { region in
+                        rows.filter { !$0.context }.allSatisfy { line in
+                            region.anchors.contains { reliable($0.text) && key($0.text) == key(line.text) }
+                        }
+                    }
+                    guard tags.count == 1, let tag = safe(tags[0].title, 24) else { continue }
+                    var cue = Self(page: row.page)
+                    cue.chapter = manual
+                    cue.scope = tag
+                    if try JSONEncoder().encode(result + [cue]).count <= limit { result.append(cue) }
+                    if result.count == 6 { return result }
+                    continue
                 }
                 let material = rows.map(\.text)
                 let texts = digest.evidence.filter { $0.origin == .ink }.map(\.text).filter(reliable)

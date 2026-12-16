@@ -16,8 +16,8 @@ struct EncreApp: App {
             let access = LessonAccess()
         #endif
         let learning = LearningEngine(
-            parser: 2, geometry: Handwriting.geometry, read: Textbook.layout,
-            lesson: DeviceProposal.lesson, access: access, propose: DeviceProposal.generate)
+            parser: Textbook.layoutVersion, geometry: Handwriting.geometry, read: Textbook.layout,
+            lesson: DeviceProposal.lesson, access: access, composite: Textbook.annotatedPage, propose: DeviceProposal.generate)
         let runtime = AgentRuntime(
             store: store, render: SnapshotRenderer.render, handwriting: notes, learning: learning,
             outline: PageIndexer(version: "reading-1", suggest: DeviceProposal.describe))
@@ -53,7 +53,15 @@ struct EncreApp: App {
                 .preferredColorScheme(.light)
                 .task { await library.observe() }
                 .onChange(of: phase, initial: true) { _, phase in
-                    if phase == .background { library.endSession() }
+                    if phase == .background {
+                        library.endSession()
+                        library.documents.suspend()
+                    }
+                    if phase == .active { library.documents.resume(library: library) }
+                    if phase == .active, let book = library.currentID,
+                       library.pages.contains(where: { $0.pdfIndex != nil && $0.attachmentID == nil }) {
+                        library.documents.load(book, importing: false, library: library)
+                    }
                     if phase == .active, library.keychainIssue != nil {
                         Task { await library.restoreConnection() }
                     }

@@ -189,6 +189,9 @@ enum OutlineTopics {
         case .join: return true
         case .automatic: break
         }
+        if reading == nil, let insight = rhs.insight, insight.previous == lhs.id, insight.usable {
+            return insight.topic.link == .same
+        }
         guard lhs.digest != nil, rhs.digest != nil else {
             return lhs.state == rhs.state && lhs.digest == nil && rhs.digest == nil
                 && lhs.chapterName == nil

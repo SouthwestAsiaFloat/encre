@@ -139,6 +139,12 @@ extension CanvasStore {
                     map: { SQLRow($0).integer(0) }
                 ).first, boundary != .join || number > 1
             else { throw StorageError("找不到可以合并的上一页") }
+            if let book = try db.query("""
+                SELECT p.notebook FROM pages p JOIN pdf_pages f ON f.page=p.id AND f.attachment IS NULL
+                WHERE p.id=?
+                """, [page], map: { SQLRow($0).integer(0) }).first {
+                try reconsiderMarkedPages(in: book, db: db)
+            }
             if boundary == .automatic {
                 try db.run("DELETE FROM outline_edits WHERE page=?", [page])
             } else {
@@ -190,7 +196,7 @@ extension CanvasStore {
             LEFT JOIN handwriting_jobs h ON h.page=p.id AND h.rule=? AND h.revision=p.revision
             LEFT JOIN chapter_readings c ON c.page=p.id AND c.rule=?
             WHERE n.id=? AND n.archived=0 ORDER BY p.folio
-            """, [.text(version.rule), .text(version.handwriting ?? ""), .text(version.chapterRule), .integer(notebookID)]
+            """, [.text(version.rule), .text(version.chapterInk ?? ""), .text(version.chapterRule), .integer(notebookID)]
         ) { stmt in
             let row = SQLRow(stmt)
             let id = row.integer(0)

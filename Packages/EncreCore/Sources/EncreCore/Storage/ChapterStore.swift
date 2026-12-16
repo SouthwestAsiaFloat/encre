@@ -5,11 +5,12 @@ import Foundation
 struct ChapterObservation: Codable, Sendable {
     struct Source: Codable, Equatable, Sendable {
         let id, revision, boundary: Int64
-        let recognized: Double
+        let recognized: Double?
     }
     let sources: [Source]
     let reading: ChapterReading
     let method: GenerationMethod
+    var regions: [[InkTopic]]?
 
     static func apply(_ records: [OutlineRecord], to pages: inout [OutlinePage]) {
         var votes = [Int64: ChapterInsight]()
@@ -25,6 +26,7 @@ struct ChapterObservation: Codable, Sendable {
                       return source.id == actual.id && source.revision == actual.revision
                           && source.boundary == actual.boundary && source.recognized == actual.recognized
                   }) else { continue }
+            let includesDocument = pages[start..<(start + item.sources.count)].contains(where: \.isPDF)
             for (i, value) in item.reading.pages.enumerated() {
                 let id = item.sources[i].id
                 let left = i == 0 ? nil : item.sources[i - 1].id
@@ -36,8 +38,10 @@ struct ChapterObservation: Codable, Sendable {
                     // An equally informed later reading may still correct it.
                     if old.topic.link == .start && value.link == .same && old.precedingCount > i { continue }
                 }
+                let regions = item.regions.flatMap { $0.count == item.sources.count ? $0[i] : nil } ?? []
                 votes[id] = ChapterInsight(topic: value, method: item.method, previous: left,
-                                           observation: row.stamp.reading, precedingCount: i)
+                                           observation: row.stamp.reading, precedingCount: i, regions: regions,
+                                           includesDocument: includesDocument)
             }
         }
         for (id, insight) in votes {

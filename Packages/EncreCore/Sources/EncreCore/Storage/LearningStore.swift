@@ -9,13 +9,13 @@ extension CanvasStore {
         return Dictionary(rows, uniquingKeysWith: { first, _ in first })
     }
 
-    func lessonRevisions(in notebook: Int64) throws -> [Int64: Int64] {
+    func lessonRevisions(in notebook: Int64, includingDocuments: Bool = false) throws -> [Int64: Int64] {
         let rows = try database().query(
             """
             SELECT page,revision FROM study_pages a WHERE notebook=?
               AND NOT EXISTS (SELECT 1 FROM sample_pages WHERE page=a.page)
-              AND NOT EXISTS (SELECT 1 FROM pdf_pages WHERE page=a.page)
-            """, [.integer(notebook)]
+              AND (?=1 OR NOT EXISTS (SELECT 1 FROM pdf_pages WHERE page=a.page))
+            """, [.integer(notebook), .integer(includingDocuments ? 1 : 0)]
         ) { (SQLRow($0).integer(0), SQLRow($0).integer(1)) }
         return Dictionary(uniqueKeysWithValues: rows)
     }
@@ -46,14 +46,36 @@ extension CanvasStore {
     func finishLearning(
         _ job: AnalysisJob, unchanged: [String], drafts: [StudyDraft], facts: [NoteFact] = [],
         segments: [Evidence]? = nil, lesson: LessonMemory? = nil, chapter: (snapshot: ChapterSnapshot, fallback: LessonMemory)? = nil,
-        at now: Date
+        document: DocumentGuide? = nil, declined: [String: Data] = [:], reading: ChapterSnapshot? = nil, at now: Date
     ) throws
         -> Bool
     {
         try database().transaction { db in
             guard case .learning = job.queue, try owns(job, in: db, at: now) else { return false }
+            if let reading, try !reading.isCurrent(book: job.notebookID, in: db) {
+                throw StudyError.outdated
+            }
             let page = SQLValue.integer(job.pageID)
             let revision = SQLValue.integer(job.revision)
+            if let document {
+                guard try documentGuide(book: job.notebookID, page: job.pageID) == document else {
+                    try db.run("""
+                        UPDATE learning_jobs SET state='pending',lease=NULL,lease_until=NULL,ready=?,attempts=0
+                        WHERE page=?
+                        """, [.date(now), page])
+                    return false
+                }
+                let hashes = declined.isEmpty ? Data() : try JSONEncoder().encode(Array(declined.values))
+                try db.run("INSERT OR REPLACE INTO document_uses(page,signature,declined) VALUES(?,?,NULLIF(?,X''))",
+                           [page, .blob(try document.signature()), .blob(hashes)])
+                // A model explicitly declined a proposal that may predate the guide.
+                // A user edit, dismissal or acceptance always wins a concurrent race.
+                for key in declined.keys {
+                    try db.run("""
+                        DELETE FROM study_questions WHERE page=? AND item_key=? AND decision='proposed' AND edits=0
+                        """, [page, .text(key)])
+                }
+            }
             var publish = facts
             if var lesson {
                 if let chapter, try !chapter.snapshot.isCurrent(book: job.notebookID, in: db) {
@@ -86,37 +108,63 @@ extension CanvasStore {
                     "UPDATE study_questions SET revision=?,rule=? WHERE page=? AND item_key=?",
                     [revision, job.queue.rule, page, .text(key)], requireChange: true)
             }
-            for draft in drafts {
-                let evidence = draft.input.evidence
-                let box = evidence.focus.region
-                try db.run(
-                    """
-                    INSERT INTO study_questions(page,item_key,revision,rule,x,y,width,height,excerpt,question,answer,evidence,method)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(page,item_key) DO UPDATE SET revision=excluded.revision,rule=excluded.rule,
-                      x=excluded.x,y=excluded.y,width=excluded.width,height=excluded.height,excerpt=excluded.excerpt,
-                      question=excluded.question,answer=excluded.answer,evidence=excluded.evidence,method=excluded.method
-                    WHERE study_questions.decision='proposed' AND study_questions.edits=0
-                    """,
-                    [
-                        page, .text(draft.input.key), revision, job.queue.rule,
-                        .real(box.x), .real(box.y), .real(box.width), .real(box.height),
-                        .text(evidence.excerpt),
-                        .text(draft.question), .text(draft.answer), .blob(try JSONEncoder().encode(evidence)),
-                        .text(draft.method.rawValue),
-                    ])
-            }
+            let published = try publishDrafts(drafts, page: page, revision: revision, rule: job.queue.rule,
+                                              printed: job.pdfIndex != nil, in: db)
             try db.run(
                 """
-                DELETE FROM study_questions WHERE page=? AND decision='proposed' AND (revision!=? OR rule!=?)
+                DELETE FROM study_questions WHERE page=? AND decision='proposed' AND (revision!=? OR (rule!=? AND edits=0))
                 """, [page, revision, job.queue.rule])
             try db.run(
                 """
                 UPDATE learning_jobs SET state='completed',lease=NULL,lease_until=NULL,matches=?
                 WHERE page=?
-                """, [.integer(Int64(unchanged.count + drafts.count + publish.count)), page], requireChange: true)
+                """, [.integer(Int64(unchanged.count + published + publish.count)), page], requireChange: true)
             return true
         }
+    }
+
+    func publishDrafts(_ drafts: [StudyDraft], page: SQLValue, revision: SQLValue, rule: SQLValue,
+                       printed: Bool, visual: Bool = false, in db: Connection) throws -> Int {
+        // A PDF layout upgrade may move a word to another run and change
+        // its item key without any edit to the actual page. Preserve user
+        // decisions on the same selection, but not an identically named
+        // selection elsewhere on the page.
+        var protectedMarks = [Fragment]()
+        if printed {
+            protectedMarks = try db.query("""
+                SELECT evidence FROM study_questions WHERE page=? AND revision=? AND (rule!=? OR ?=1)
+                  AND evidence IS NOT NULL AND (edits>0 OR decision!='proposed')
+                """, [page, revision, rule, .integer(visual ? 1 : 0)]) {
+                    try JSONDecoder().decode(Evidence.self, from: SQLRow($0).data(0)).focus
+                }
+        }
+        var published = 0
+        for draft in drafts {
+            let evidence = draft.input.evidence
+            let box = evidence.focus.region
+            if protectedMarks.contains(where: { old in
+                old.region.overlapX(box) > 0 && old.region.overlapY(box) > 0
+                    && (old.text.contains(evidence.focus.text) || evidence.focus.text.contains(old.text))
+            }) { continue }
+            published += 1
+            try db.run(
+                """
+                INSERT INTO study_questions(page,item_key,revision,rule,x,y,width,height,excerpt,question,answer,evidence,method)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(page,item_key) DO UPDATE SET revision=excluded.revision,rule=excluded.rule,
+                  x=excluded.x,y=excluded.y,width=excluded.width,height=excluded.height,excerpt=excluded.excerpt,
+                  question=excluded.question,answer=excluded.answer,evidence=excluded.evidence,method=excluded.method
+                WHERE study_questions.decision='proposed' AND study_questions.edits=0
+                """,
+                [
+                    page, .text(draft.input.key), revision, rule,
+                    .real(box.x), .real(box.y), .real(box.width), .real(box.height),
+                    .text(evidence.excerpt),
+                    .text(draft.question), .text(draft.answer), .blob(try JSONEncoder().encode(evidence)),
+                    .text(draft.method.rawValue),
+                ])
+        }
+        return published
     }
 
     /// Only the user can attach another page. Read its text and geometry back from the current index.

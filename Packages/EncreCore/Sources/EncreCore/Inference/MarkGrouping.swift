@@ -187,7 +187,13 @@ struct MarkGrouping {
             let evidence = Evidence(
                 origin: origin, focus: Fragment(focus, at: hit.region), line: run.words,
                 context: context(for: hit.row), note: note)
-            return StudyInput(key: key, evidence: evidence)
+            // Remember the exact occurrence. Searching the excerpt by spelling alone
+            // can blank a second occurrence or a substring of another word.
+            var input = StudyInput(key: key, evidence: evidence)
+            if let first = ids.first, let last = ids.last, last - first + 1 == ids.count {
+                input.markedOffset = run.words.prefix(first).reduce(0) { $0 + $1.text.utf16.count + 1 }
+            }
+            return input
         }
     }
 

@@ -3,6 +3,8 @@ import Foundation
 struct StudyInput: Sendable {
     let key: String
     let evidence: Evidence
+    /// Transient UTF-16 position in the joined line. Never sent to a model or stored as evidence.
+    var markedOffset: Int?
 
     static func notes(_ lines: [RecognizedLine]) -> [StudyInput] {
         lines.compactMap { item in
@@ -14,7 +16,7 @@ struct StudyInput: Sendable {
         }
     }
 
-    func draft(_ proposal: ModelProposal?) -> StudyDraft {
+    func draft(_ proposal: ModelProposal?, available: [Evidence.PrintedRow] = []) -> StudyDraft {
         let focus = evidence.focus.text
         let excerpt = evidence.excerpt
         let note = evidence.note?.text ?? ""
@@ -28,15 +30,22 @@ struct StudyInput: Sendable {
             if (2...240).contains(question.count), (1...180).contains(answer.count),
                 !question.utf8.contains(0), !answer.utf8.contains(0),
                 excerpt.contains(proposal.quote), proposal.quote.contains(focus),
-                proposal.quote.contains(answer) || (!note.isEmpty && note.contains(answer))
+                proposal.quote.contains(answer) || (!note.isEmpty && note.contains(answer)),
+                Set(proposal.refs).count == proposal.refs.count,
+                proposal.refs.allSatisfy({ $0 > 0 && $0 <= available.count })
             {
-                return make(question, answer, .device)
+                var citation = evidence
+                if !proposal.refs.isEmpty {
+                    citation.printedSupport = proposal.refs.sorted().map { available[$0 - 1] }
+                }
+                let original = StudyInput(key: key, evidence: citation, markedOffset: markedOffset)
+                return StudyDraft(input: original, question: question, answer: answer, method: .device)
             }
         }
         if focus.isEmpty { return make("", "", .manual) }
         if !note.isEmpty { return make("你给「\(focus)」写了什么旁注？", note, .pairing) }
-        if !evidence.line.isEmpty, excerpt != focus, excerpt.contains(focus) {
-            return make(excerpt.replacingOccurrences(of: focus, with: "＿＿＿"), focus, .cloze)
+        if !evidence.line.isEmpty, excerpt != focus, let question = printedCloze(in: excerpt, focus: focus) {
+            return make(question, focus, .cloze)
         }
         for separator in ["=", "＝", "：", ":", "→", " — "] {
             if let range = focus.range(of: separator) {
@@ -54,6 +63,23 @@ struct StudyInput: Sendable {
             return make("补全原文 · " + focus.prefix(length) + "＿＿＿", focus, .cloze)
         }
         return make("", focus, .manual)
+    }
+
+    /// Keep the original line for citations. When a printed line contains multiple
+    /// sentences, a local fallback needs only the one containing the actual mark.
+    private func printedCloze(in text: String, focus: String) -> String? {
+        guard let markedOffset,
+              let mark = Range(NSRange(location: markedOffset, length: focus.utf16.count), in: text),
+              text[mark] == focus else { return nil }
+        var span = text.startIndex..<text.endIndex
+        text.enumerateSubstrings(in: span, options: [.bySentences, .substringNotRequired]) { _, sentence, _, stop in
+            guard sentence.lowerBound <= mark.lowerBound, sentence.upperBound >= mark.upperBound else { return }
+            let surrounding = text[sentence.lowerBound..<mark.lowerBound] + text[mark.upperBound..<sentence.upperBound]
+            if surrounding.contains(where: { $0.isLetter || $0.isNumber }) { span = sentence }
+            stop = true
+        }
+        return (String(text[span.lowerBound..<mark.lowerBound]) + "＿＿＿" + text[mark.upperBound..<span.upperBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

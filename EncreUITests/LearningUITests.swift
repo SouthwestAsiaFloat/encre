@@ -187,6 +187,105 @@ import XCTest
             tap("study.close")
         }
 
+        @MainActor func testCompositeStudyFromPDFAndPhoto() {
+            let run = UUID().uuidString
+            app.launchEnvironment["ENCRE_TEST_PDF"] = "mixed"
+            app.launchEnvironment["ENCRE_TEST_MARKS"] = "0,0.28,0.399,46,31,0;1,0.28,0.399,46,31,0"
+            app.launchEnvironment["ENCRE_TEST_COMPOSITE_REPLY"] = """
+                {"intent":"learn","cards":[{"row":1,"focus":"Blue","answer":"蓝色","question":"Blue 的中文意思是什么？","refs":[1]}]}
+                """
+            launch(run)
+            tap("options")
+            tap("app.settings")
+            tap("settings.model")
+            tap("lesson.service")
+            tap("DeepSeek")
+            let field = app.secureTextFields["lesson.key"]
+            XCTAssertTrue(field.waitForExistence(timeout: 6))
+            field.tap()
+            field.typeText("encre-ui-fixture-1234\n")
+            tap("lesson.enable")
+            XCTAssertTrue(app.buttons["lesson.try"].waitForExistence(timeout: 6))
+            app.terminate()
+            launch(run)
+            tap("study")
+            for id in ["lesson.images", "lesson.overview", "lesson.documents"] {
+                let control = app.switches[id].firstMatch
+                XCTAssertTrue(control.waitForExistence(timeout: 6), id)
+                XCTAssertEqual(control.value as? String, "0")
+                control.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+            }
+            tap("lesson.allow")
+            let results = app.staticTexts.matching(identifier: "Blue 的中文意思是什么？")
+            XCTAssertTrue(results.element(boundBy: 1).waitForExistence(timeout: 35))
+            XCTAssertEqual(results.count, 2)
+            app.terminate()
+            app.launchEnvironment["ENCRE_TEST_COMPOSITE_REPLY"] = nil
+            launch(run)
+            tap("study")
+            XCTAssertTrue(results.element(boundBy: 1).waitForExistence(timeout: 10))
+            XCTAssertEqual(results.count, 2)
+        }
+
+        @MainActor func testPDFImportGrantIsSeparateFromNotebookAndImageAccess() throws {
+            let run = UUID().uuidString
+            func openPrivacy() {
+                launch(run)
+                tap("options")
+                tap("app.settings")
+                tap("settings.model")
+                tap("lesson.privacy")
+            }
+            func flip(_ control: XCUIElement) {
+                control.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+            }
+            launch(run)
+            tap("options")
+            tap("app.settings")
+            tap("settings.model")
+            tap("lesson.service")
+            tap("DeepSeek")
+            let field = app.secureTextFields["lesson.key"]
+            XCTAssertTrue(field.waitForExistence(timeout: 6))
+            field.tap()
+            field.typeText("encre-ui-fixture-1234\n")
+            tap("lesson.enable")
+            XCTAssertTrue(app.buttons["lesson.try"].waitForExistence(timeout: 6))
+            app.terminate()
+
+            openPrivacy()
+            let pdf = app.switches["privacy.pdf"].firstMatch
+            let images = app.switches["privacy.pdfImages"].firstMatch
+            XCTAssertTrue(pdf.waitForExistence(timeout: 6))
+            XCTAssertEqual(pdf.value as? String, "0")
+            XCTAssertFalse(images.exists)
+            flip(pdf)
+            XCTAssertTrue(images.waitForExistence(timeout: 5))
+            XCTAssertEqual(images.value as? String, "0")
+            flip(images)
+            expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: images)
+            waitForExpectations(timeout: 5)
+            app.terminate()
+
+            openPrivacy()
+            XCTAssertTrue(images.waitForExistence(timeout: 6))
+            XCTAssertEqual(pdf.value as? String, "1")
+            XCTAssertEqual(images.value as? String, "1")
+            XCTAssertFalse(app.buttons["lesson.stop"].exists)
+            flip(pdf)
+            XCTAssertTrue(images.waitForNonExistence(timeout: 5))
+            app.terminate()
+            openPrivacy()
+            XCTAssertTrue(pdf.waitForExistence(timeout: 6))
+            XCTAssertEqual(pdf.value as? String, "0")
+            XCTAssertFalse(images.exists)
+            flip(pdf)
+            XCTAssertTrue(images.waitForExistence(timeout: 5))
+            XCTAssertEqual(images.value as? String, "0")
+            flip(pdf)
+            XCTAssertTrue(images.waitForNonExistence(timeout: 5))
+        }
+
         @MainActor func testBilingualMarginWithoutConnector() throws {
             guard #available(iOS 27, *) else { throw XCTSkip("需要 iPadOS 27 笔迹识别") }
             app.launchEnvironment["ENCRE_TEST_INK"] = "gap"

@@ -33,7 +33,8 @@ extension NotebookOutline {
                 let positions = lines.indices.filter { lines[$0].contains(key) }
                 if let first = positions.first, let line = page.digest?.evidence[first] {
                     exact.append((OutlineHit(page: page, line: line, kind: .original), positions.count))
-                } else if named || reading?.matches[page.number]?.title.searchKey.contains(key) == true
+                } else if named || page.inkTopics.contains(where: { $0.title.searchKey.contains(key) })
+                    || reading?.matches[page.number]?.title.searchKey.contains(key) == true
                     || page.digest.map({
                         ([$0.title, $0.summary] + $0.keywords).contains { $0.searchKey.contains(key) }
                     }) == true

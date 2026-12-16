@@ -6,6 +6,7 @@ final class Library {
     let store: CanvasStore
     private let runtime: AgentRuntime
     private var reading: (book: Int64, value: DeepSeekReading)?
+    let documents = DocumentPipeline()
     let study: StudyModel
     let access: LessonAccess
     let handwritingRule: String?
@@ -36,7 +37,7 @@ final class Library {
     func importPDF(_ url: URL) {
         perform {
             let id = try await Textbook.importFile(url, to: self.store)
-            try await self.show(id)
+            try await self.show(id, importingPDF: true)
         }
     }
 
@@ -60,7 +61,7 @@ final class Library {
     @ObservationIgnored private var session = UUID()
 
     var canUseModel: Bool {
-        currentID != nil && page?.isSample == false && page?.background == nil && canReadNotes
+        currentID != nil && page?.isSample == false && (canReadNotes || page?.background != nil)
     }
 
     func endSession() {
@@ -72,12 +73,13 @@ final class Library {
     func restoreConnection() async {
         do {
             let saved = try await keychain.connection()
-            if saved != connection { endSession() }
+            if saved != connection { endSession(); documents.stop() }
             connection = saved
             keychainIssue = nil
             await loadPermission()
         } catch {
             endSession()
+            documents.stop()
             connection = nil
             permission = nil
             keychainIssue = error.localizedDescription
@@ -102,6 +104,7 @@ final class Library {
             try await service.verify(key: key)
         #endif
         try Task.checkCancellation()
+        try await documents.decide(nil, pictures: false, store: store)
         let next = try await keychain.replace(service: service, key: key)
         endSession()
         connection = next
@@ -111,6 +114,7 @@ final class Library {
 
     func disconnect() async throws {
         endSession()
+        try await documents.decide(nil, pictures: false, store: store)
         try await keychain.remove()
         connection = nil
         permission = nil
@@ -136,9 +140,10 @@ final class Library {
               !Task.isCancelled else { throw CancellationError() }
         study.cancelPaper()
         try await access.enable(connection.service, key: key, notebook: book, store: store,
-            combinesPages: true, includeStudyContext: true,
+            automaticChapters: true, combinesPages: true, includeStudyContext: true,
             render: permission == .text ? nil : Handwriting.renderEvidence,
-            allowOverview: permission == .fullPage, arrange: InkPanel.arrange)
+            allowOverview: permission == .fullPage || permission == .annotatedPages,
+            arrange: InkPanel.arrange, chapterPanel: InkPanel.pages, allowDocuments: permission == .annotatedPages)
         guard session == ticket, currentID == book, !Task.isCancelled else {
             access.stop()
             throw CancellationError()
@@ -303,6 +308,7 @@ final class Library {
 
     func archive(_ book: Notebook) {
         perform {
+            if !book.archived { self.documents.cancel(book.id, library: self) }
             try await self.store.setArchived(!book.archived, notebook: book.id)
             self.study.wake()
             self.books = try await self.store.notebooks()
@@ -399,7 +405,7 @@ final class Library {
         }
     }
 
-    private func show(_ id: Int64, pageID: Int64? = nil) async throws {
+    private func show(_ id: Int64, pageID: Int64? = nil, importingPDF: Bool = false) async throws {
         let all = try await store.notebooks()
         guard let book = all.first(where: { $0.id == id && !$0.archived }) else { return }
         let list = try await store.pages(in: id)
@@ -424,7 +430,12 @@ final class Library {
         cached[next.id] = next
         currentID = id
         page = next
-        if switching { await loadPermission() }
+        if switching {
+            await loadPermission()
+            if list.contains(where: { $0.pdfIndex != nil && $0.attachmentID == nil }) {
+                documents.load(id, importing: importingPDF, library: self)
+            }
+        }
         if target.isSample {
             study.wake()
         } else if next.status != .blank {

@@ -248,7 +248,22 @@ public actor CanvasStore {
                     """)
                 try db.run("PRAGMA user_version=15")
                 fallthrough
-            case 15: break
+            case 15: try migrateDocuments(in: db)
+                fallthrough
+            case 16:
+                let columns = try db.query("PRAGMA table_info(document_uses)") { SQLRow($0).text(1) }
+                if !columns.contains("declined") { try db.run("ALTER TABLE document_uses ADD COLUMN declined BLOB") }
+                try db.run("PRAGMA user_version=17")
+                fallthrough
+            case 17:
+                try db.run("""
+                    CREATE TABLE IF NOT EXISTS study_ink_progress(
+                        page INTEGER PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                        revision INTEGER NOT NULL, strokes BLOB NOT NULL)
+                    """)
+                try db.run("PRAGMA user_version=18")
+                fallthrough
+            case 18: break
             default: throw StorageError("数据库版本较新，请升级 Encre 后重试")
             }
         }

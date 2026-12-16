@@ -26,7 +26,7 @@ struct ChapterSnapshot: Sendable {
             LEFT JOIN handwriting_jobs h ON h.page=p.id AND h.rule=? AND h.revision=p.revision
             LEFT JOIN chapter_readings c ON c.page=p.id AND c.rule=?
             WHERE p.notebook=? ORDER BY p.folio
-            """, [.text(version.rule), .text(version.handwriting ?? ""), .text(version.chapterRule), .integer(book)]
+            """, [.text(version.rule), .text(version.chapterInk ?? ""), .text(version.chapterRule), .integer(book)]
         ) { statement in
             let row = SQLRow(statement)
             return Entry(id: row.integer(0), revision: row.integer(1), boundary: row.integer(2),
@@ -124,7 +124,9 @@ extension CanvasStore {
         // be inherited from another service's reading.
         let pages = rows.map { item in
             var row = item
-            if row.insight?.method != method { row.insight = nil }
+            if row.insight?.method != method || (row.insight?.includesDocument == true && !StudyEdits.documents) {
+                row.insight = nil
+            }
             return row
         }
         let view = await outlineProjector.build(book:input.book, rule:version.rule, pages:pages, full:full)

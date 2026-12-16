@@ -99,6 +99,8 @@ struct ChapterInsight: Equatable, Sendable {
     let previous: Int64?
     let observation: Int64
     let precedingCount: Int
+    var regions: [InkTopic] = []
+    var includesDocument = false
 
     var usable: Bool { topic.link == .start || topic.link == .same }
 

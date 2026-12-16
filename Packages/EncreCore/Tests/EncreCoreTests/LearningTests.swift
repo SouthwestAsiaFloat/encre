@@ -66,6 +66,39 @@ private func note(_ text: String = "matin", x: Double = 0.32) -> RecognizedLine 
     #expect(ordinary.draft(nil).answer == "angle")
 }
 
+@Test func printedFallbackFollowsTheMarkedOccurrenceAndPreservesTheFullCitation() throws {
+    let words = ["🌊", "Waves", "in", "winter.", "Birds", "in", "spring.", "Later"]
+    let fragments = words.enumerated().map { index, text in
+        Fragment(text, at: region(0.06 + 0.1 * Double(index), 0.5))
+    }
+    for scanned in [false, true] {
+        let grouping = MarkGrouping(PrintLayout(words: fragments, scanned: scanned))
+        let first = try #require(grouping.inputs(marks: [mark(.highlight, fragments[2].region)], notes: []).first)
+        let second = try #require(grouping.inputs(marks: [mark(.highlight, fragments[5].region)], notes: []).first)
+        #expect(first.draft(nil).question == "🌊 Waves ＿＿＿ winter.")
+        #expect(second.draft(nil).question == "Birds ＿＿＿ spring.")
+        #expect(first.draft(nil).answer == "in" && second.draft(nil).answer == "in")
+        #expect(first.evidence.excerpt == words.joined(separator: " "))
+        #expect(first.evidence.excerpt == second.evidence.excerpt && first.key != second.key)
+        let proposal = ModelProposal(question: "Which preposition?", answer: "in", quote: "Birds in spring.")
+        #expect(second.draft(proposal).question == proposal.question)
+    }
+}
+
+@Test func printedClozeRetainsMultiwordMarksAndDecimalNumbers() throws {
+    let words = ["Stir", "well.", "Add", "3.5", "grams", "of", "salt.", "Wait"]
+    let fragments = words.enumerated().map { i, text in
+        Fragment(text, at: region(0.06 + 0.1 * Double(i), 0.5))
+    }
+    let grouping = MarkGrouping(PrintLayout(words: fragments, scanned: false))
+    let box = fragments[3].region.together(fragments[4].region)
+    let selected = try #require(grouping.inputs(marks: [mark(.highlight, box)], notes: []).first)
+    #expect(selected.draft(nil).question == "Add ＿＿＿ of salt.")
+    #expect(selected.draft(nil).answer == "3.5 grams")
+    let single = try #require(grouping.inputs(marks: [mark(.highlight, fragments[4].region)], notes: []).first)
+    #expect(single.draft(nil).question == "Add 3.5 ＿＿＿ of salt.")
+}
+
 @Test func migrationFrom04RetainsQuestionIDsOriginalInkAndScoredEvents() async throws {
     try await withStudyStore { store, url in
         let sample = try await completeSample(store)
@@ -278,4 +311,57 @@ private actor Counts {
         try await store.decide(filled, as: .accepted)
         #expect(try await store.studyOverview().cards.first?.item.answer == "Response")
     }
+}
+
+@Test func printedLayoutUpgradeDoesNotRewriteEditsOrDuplicateAnEnrolledOrDismissedSelection() async throws {
+    for decision in ["edit","accept","dismiss"] {
+        try await withStudyStore { store, url in
+            let book = try await store.importPDF(title:"Geometry",original:Data([21]),pageCount:1)
+            let page = try #require(try await store.pages(in: book).first?.id)
+            _ = try await store.save(Data([1]),for:page,expecting:0)
+            let job = try await studyJob(store)
+            let original = try #require(MarkGrouping(pageLayout).inputs(
+                marks:[mark(.highlight,region(0.2,0.4))],notes:[]).first)
+            var wrong = original.evidence
+            wrong.focus = Fragment("line morning",at:region(0.1,0.39,0.27,0.05))
+            let prior = StudyInput(key:"print/old", evidence:wrong)
+            #expect(try await store.finishLearning(job,unchanged:[],drafts:[prior.draft(nil)],at:baseline))
+            let item = try #require(try await store.studyOverview().suggestions.first)
+            if decision == "edit" { try await store.edit(item,question:"Revised",answer:"My own") }
+            else { try await store.decide(item,as:decision=="accept" ? .accepted : .dismissed) }
+            let other = try #require(MarkGrouping(pageLayout).inputs(
+                marks:[mark(.highlight,region(0.65,0.4))],notes:[]).first)
+            guard case .run(let next) = try await store.nextAnalysis(at:baseline,settle:0,queue:.learning("new-layout"))
+            else { throw TestError.noJob }
+            #expect(try await store.finishLearning(next,unchanged:[],drafts:[original.draft(nil),other.draft(nil)],at:baseline))
+            let reopened = try await CanvasStore(databaseURL:url).studyOverview()
+            #expect(reopened.suggestions.filter { $0.id != item.id }.map(\.excerpt) == ["Exercise morning"])
+            if decision == "edit" {
+                let edited = try #require(reopened.suggestions.first { $0.id == item.id })
+                #expect(edited.question == "Revised" && edited.answer == "My own" && edited.editVersion == 1)
+            } else if decision == "accept" {
+                #expect(reopened.cards.map(\.id) == [item.id])
+            } else {
+                #expect(reopened.suggestions.count == 1 && reopened.cards.isEmpty)
+            }
+        }
+    }
+}
+
+@Test func unifiedReadingKeepsUnmarkedWritingAndChecksQuotedAnswers() async throws {
+    let row = note("theta = angle")
+    let focus = try #require(UnifiedReading.candidates(layout: pageLayout, strokes: [], lines: [row]).first)
+    #expect(focus.evidence.origin == .handwriting)
+    let marks = [mark(.highlight, row.line.region)]
+    let emphasized = try #require(UnifiedReading.candidates(layout: nil, strokes: marks, lines: [row]).first)
+    #expect(emphasized.evidence.focus == focus.evidence.focus)
+    #expect(!emphasized.evidence.context.isEmpty)
+    let bad = UnifiedReading { _ in
+        #"{"intent":"learn","question":"theta?","answer":"invented","refs":[]}"#
+    }
+    await #expect(throws: CloudLesson.Failure.self) { try await bad.proposal(focus.evidence) }
+    let skip = UnifiedReading { _ in
+        #"{"intent":"ignore","question":"","answer":"","refs":[]}"#
+    }
+    #expect(try await skip.proposal(focus.evidence) == nil)
 }

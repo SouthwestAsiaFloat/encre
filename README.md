@@ -10,7 +10,7 @@
 
 ![iPadOS](https://img.shields.io/badge/iPadOS-17%2B-black)
 ![Swift](https://img.shields.io/badge/Swift-6-F05138)
-![Version](https://img.shields.io/badge/version-0.6.6_beta_1-blue)
+![Version](https://img.shields.io/badge/version-0.6.6_beta_2-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 </div>
@@ -79,7 +79,9 @@ Encre（法语中的「墨水」）是一款为 iPad 与 Apple Pencil 打造的 
 
 ### 🖋️ 保留手写的自由
 
-0.6.6 Beta 1 支持连续滚动和双指缩放。点选圆珠笔、钢笔、荧光笔或橡皮，再点一次可调整工具。点颜色栏的加号可用色谱、RGB 或 HEX 调色。开启「仅用 Apple Pencil 书写」后，单指可滚动页面。
+0.6.6 Beta 2（Build 30）在进入「学习」时，按本册授权把手写、PDF 批注和照片批注一起增量分章。使用 DeepSeek 时，需在本册授权中另外允许发送 PDF 和照片背景，才会结合原页和笔迹出题。旧的整页手写授权不会自动扩大。导入时的 PDF 后台理解使用单独开关。
+
+画布支持连续滚动和双指缩放。点选圆珠笔、钢笔、荧光笔或橡皮，再点一次可调整工具。点颜色栏的加号可用色谱、RGB 或 HEX 调色。开启「仅用 Apple Pencil 书写」后，单指可滚动页面。
 
 可以在当前页前后插入纸张、指定页码范围的 PDF 或照片。纸张模板、底色和间距按页保存，勾选「同时设为新页默认纸张」才会改变本册默认值。缩略图可用来跳页、移动页面和添加书签。PDF 范围导入会在本机保留完整原文件，笔记和导出只显示所选页。
 

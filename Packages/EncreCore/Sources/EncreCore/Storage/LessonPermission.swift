@@ -2,7 +2,7 @@ import Foundation
 
 /// A decision belongs to one notebook and one verified credential. Only its random ID goes into SQLite.
 public enum LessonPermission: String, Sendable {
-    case local, text, crops, fullPage
+    case local, text, crops, fullPage, annotatedPages
 }
 
 extension CanvasStore {

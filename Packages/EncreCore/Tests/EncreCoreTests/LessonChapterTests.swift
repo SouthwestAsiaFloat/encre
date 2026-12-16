@@ -839,3 +839,310 @@ private actor ContextTutor {
         #expect(!rechecked.hints.contains { $0.chapter == "法语餐馆表达" })
     }
 }
+
+// MARK: - Study sheet catch-up and mixed-page anchors
+
+private let twoTopicReply = """
+    {"pages":[{"edge":"start","groups":[{"title":"一种变化","rows":[1]}],"skip":[]},
+              {"edge":"same","groups":[{"title":"相同的过程","rows":[1]},{"title":"声音采集","rows":[2]}],"skip":[]}]}
+    """
+
+@Test func studyEntryIndexesAlreadyCommittedRowsOnceWithExactAnchors() async throws {
+    try await withStudyStore { store, url in
+        let book = try await store.createNotebook(title: "do-not-send-title", paper: .plain)
+        let first = try #require(try await store.pages(in: book).first?.id)
+        let second = try await store.appendPage(to: book, paper: .plain)
+        let engine = chapterEngine(store)
+        let version = try #require(engine.outlineVersion)
+        try await saveAndIndex(["la glace fond"], page: first, book: book, store: store, engine: engine)
+        try await saveAndIndex(["devient liquide", "microphone"], page: second, book: book, store: store, engine: engine)
+        let calls = Turns()
+        let access = await LessonAccess { _, turn, _ in
+            await calls.record(turn)
+            return twoTopicReply
+        }
+        try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                automaticChapters: true, combinesPages: true, includeStudyContext: true)
+        #expect(await calls.all.isEmpty)
+        #expect(try await access.refreshChapters(in: book, store: store, index: version, focus: second) == 1)
+        let reopened = CanvasStore(databaseURL: url)
+        let view = try await reopened.outline(notebookID: book, version: version)
+        #expect(view.chapters.count == 1 && view.pages[1].inkTopics.count == 2)
+        #expect(view.pages[1].inkTopics.last?.anchors.first?.text == "microphone")
+        let indexed = try await reopened.outlineInk(page: second, revision: 1, rule: #require(version.handwriting))
+        #expect(view.pages[1].inkTopics.last?.anchors.first == indexed.last)
+        #expect(try await access.refreshChapters(in: book, store: reopened, index: version) == 0)
+        let log = await calls.all
+        #expect(log.count == 1 && log.first?.purpose == .chapters)
+        #expect(!log[0].prompt.contains("do-not-send-title") && !log[0].prompt.contains("testing-key"))
+        #expect(log[0].view == nil && log[0].prompt.contains("devient liquide"))
+        try await store.setChapter(.start, at: second, title: "手动决定")
+        let adjusted = try await store.outline(notebookID: book, version: version)
+        #expect(adjusted.chapters.last?.title == "手动决定")
+        #expect(adjusted.pages.allSatisfy { $0.inkTopics.isEmpty })
+        _ = try await store.save(Data([9]), for: second, expecting: 1)
+        #expect(try await reopened.outline(notebookID: book, version: version).pages.allSatisfy { $0.inkTopics.isEmpty })
+    }
+}
+
+@Test func studyEntryNeverSubstitutesAnImageForCropOnlyPermission() async throws {
+    try await withStudyStore { store, _ in
+        let book = try await store.createNotebook(title: "book", paper: .plain)
+        let page = try #require(try await store.pages(in: book).first?.id)
+        let engine = chapterEngine(store)
+        let index = try #require(engine.outlineVersion)
+        try await saveAndIndex(["isomorphism"], page: page, book: book, store: store, engine: engine)
+        let calls = Turns()
+        let access = await LessonAccess { _, turn, _ in
+            await calls.record(turn)
+            return #"{"pages":[{"edge":"start","groups":[{"title":"同构","rows":[1]}],"skip":[]}]}"#
+        }
+        let render: InkRenderer = { _, _ in Data([255,216,255,44]) }
+        for full in [false,true] {
+            try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                    automaticChapters: true, combinesPages: true, includeStudyContext: true,
+                                    render: render, allowOverview: full)
+            #expect(try await access.refreshChapters(in: book, store: store, index: index) == 1)
+            let last = try #require(await calls.all.last)
+            #expect(last.purpose == (full ? .readInk : .chapters))
+            #expect((last.view != nil) == full)
+            #expect(await access.imagesLeft == (full ? 5 : 6))
+            if !full {
+                try await saveAndIndex(["isomorphism and inverse"], page: page, book: book, store: store, engine: engine)
+            }
+            await access.stop()
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await access.refreshChapters(in: book, store: store, index: index)
+        }
+        #expect(await calls.all.count == 2)
+    }
+}
+
+@Test func studyEntryRejectsAReplyAfterTheNeighbourChangesOrMoves() async throws {
+    try await withStudyStore { store, _ in
+        let book = try await store.createNotebook(title: "book", paper: .plain)
+        let a = try #require(try await store.pages(in: book).first?.id)
+        let b = try await store.appendPage(to: book, paper: .plain)
+        let engine = chapterEngine(store)
+        let index = try #require(engine.outlineVersion)
+        try await saveAndIndex(["phase"], page: a, book: book, store: store, engine: engine)
+        try await saveAndIndex(["temperature", "microphone"], page: b, book: book, store: store, engine: engine)
+        let revisions = try await store.lessonRevisions(in: book)
+        let batch = try #require(try await store.nextInkBatch(in: book, version: index, revisions: revisions, method: .deepSeek))
+        try await store.movePage(a, in: book, to: 1)
+        #expect(try await !store.publishInk(batch, answer: twoTopicReply, method: .deepSeek, version: index))
+        try await store.movePage(a, in: book, to: 0)
+        let access = await LessonAccess { _, _, _ in
+            _ = try await store.save(Data([12]), for: a, expecting: 1)
+            return twoTopicReply
+        }
+        try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                automaticChapters: true, combinesPages: true, includeStudyContext: true)
+        #expect(try await access.refreshChapters(in: book, store: store, index: index) == 0)
+        #expect(try await store.outline(notebookID: book, version: index).pages.allSatisfy { $0.inkTopics.isEmpty })
+    }
+}
+
+@Test func studyEntryChecksRevocationReentrancyAndNotebookIdentity() async throws {
+    try await withStudyStore { store, _ in
+        let book = try await store.createNotebook(title: "first", paper: .plain)
+        let page = try #require(try await store.pages(in: book).first?.id)
+        let engine = chapterEngine(store)
+        let index = try #require(engine.outlineVersion)
+        try await saveAndIndex(["unread"], page: page, book: book, store: store, engine: engine)
+        let second = try await store.createNotebook(title: "other", paper: .plain)
+        let calls = Turns()
+        let access = await LessonAccess { _, turn, _ in
+            await calls.record(turn)
+            try await Task.sleep(for: .seconds(10))
+            return #"{"pages":[{"edge":"start","groups":[{"title":"reading","rows":[1]}],"skip":[]}]}"#
+        }
+        try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                automaticChapters: true, combinesPages: true, includeStudyContext: true)
+        await #expect(throws: (any Error).self) {
+            _ = try await access.refreshChapters(in: second, store: store, index: index)
+        }
+        #expect(await calls.all.isEmpty)
+        let work = Task { try await access.refreshChapters(in: book, store: store, index: index) }
+        try await eventually { await calls.all.count == 1 }
+        await access.stop()
+        await #expect(throws: (any Error).self) { _ = try await work.value }
+        #expect(try await store.outline(notebookID: book, version: index).pages.allSatisfy { $0.inkTopics.isEmpty })
+    }
+}
+
+@Test func inkChaptersRejectInventedDuplicateMissingAndUnsafeRows() throws {
+    let fragment = Fragment("a", at: .whole)
+    let batch = InkChapters(lines: [[fragment],[fragment,fragment]])
+    #expect(try batch.checked(twoTopicReply).pages.count == 2)
+    for value in ["", "{}", twoTopicReply.replacingOccurrences(of: "[2]", with: "[1]"),
+                  twoTopicReply.replacingOccurrences(of: "[2]", with: "[3]"),
+                  twoTopicReply.replacingOccurrences(of: "[1]", with: "[]"),
+                  twoTopicReply.replacingOccurrences(of: "声音采集", with: "x@mail.private"),
+                  twoTopicReply.replacingOccurrences(of: "start", with: "same")] {
+        #expect(throws: (any Error).self) { try batch.checked(value) }
+    }
+}
+
+@Test func appendUsesOneConfirmedPageAsContextWithoutReclassifyingTheEarlierPair() async throws {
+    try await withStudyStore { store, url in
+        let book = try await store.createNotebook(title: "Private", paper: .plain)
+        let a = try #require(try await store.pages(in: book).first?.id)
+        let b = try await store.appendPage(to: book, paper: .plain)
+        let engine = chapterEngine(store)
+        let version = try #require(engine.outlineVersion)
+        try await saveAndIndex(["colour on a canvas"], page: a, book: book, store: store, engine: engine)
+        try await saveAndIndex(["file handle"], page: b, book: book, store: store, engine: engine)
+        let log = Turns()
+        let access = await LessonAccess { _, turn, _ in
+            await log.record(turn)
+            if turn.prompt.contains("colour on a canvas") {
+                return #"{"pages":[{"edge":"start","groups":[{"title":"Painting","rows":[1]}],"skip":[]},{"edge":"start","groups":[{"title":"File descriptors","rows":[1]}],"skip":[]}]}"#
+            }
+            return #"{"pages":[{"edge":"start","groups":[{"title":"An alternative","rows":[1]}],"skip":[]},{"edge":"same","groups":[{"title":"Closing a file","rows":[1]}],"skip":[]}]}"#
+        }
+        func enable() async throws {
+            try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                    automaticChapters: true, combinesPages: true, includeStudyContext: true)
+        }
+        try await enable()
+        #expect(try await access.refreshChapters(in: book, store: store, index: version, focus: b) == 1)
+        await access.stop()
+        let c = try await store.appendPage(to: book, paper: .plain)
+        try await saveAndIndex(["close the descriptor"], page: c, book: book, store: store, engine: engine)
+        try await enable()
+        #expect(try await access.refreshChapters(in: book, store: store, index: version, focus: c) == 1)
+        let calls = await log.all
+        #expect(calls.count == 2)
+        let last = try #require(calls.last)
+        #expect(last.prompt.contains("file handle") && last.prompt.contains("close the descriptor"))
+        #expect(!last.prompt.contains("colour on a canvas"))
+        let fresh = CanvasStore(databaseURL: url)
+        let rows = try await fresh.outline(notebookID: book, version: version).pages
+        #expect(rows[1].insight?.previous == a && rows[1].insight?.topic.link == .start)
+        #expect(rows[1].inkTopics.first?.title == "File descriptors")
+        #expect(rows[2].insight?.previous == b && rows[2].insight?.topic.link == .same)
+        #expect(try await access.refreshChapters(in: book, store: fresh, index: version) == 0)
+        _ = try await fresh.save(Data([1]), for: b, expecting: 1)
+        let changed = try await fresh.outline(notebookID: book, version: version)
+        #expect(changed.pages.allSatisfy { $0.inkTopics.isEmpty })
+    }
+}
+
+@Test func repeatedInvalidReadingIsSentOncePerStudyOperation() async throws {
+    try await withStudyStore { store, _ in
+        let book = try await store.createNotebook(title: "notes", paper: .plain)
+        let first = try #require(try await store.pages(in: book).first?.id)
+        let second = try await store.appendPage(to: book, paper: .plain)
+        let engine = chapterEngine(store)
+        let version = try #require(engine.outlineVersion)
+        try await saveAndIndex(["a change of state"], page: first, book: book, store: store, engine: engine)
+        try await saveAndIndex(["the ice melts"], page: second, book: book, store: store, engine: engine)
+        let calls = Turns()
+        let access = await LessonAccess { _, turn, _ in
+            await calls.record(turn)
+            return "{}"
+        }
+        func start() async throws {
+            try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                    automaticChapters: true, combinesPages: true, includeStudyContext: true)
+            #expect(try await access.refreshChapters(in: book, store: store, index: version, focus: second) == 0)
+            #expect(await access.remaining == LessonAccess.limit - 1)
+        }
+        try await start()
+        #expect(await calls.all.count == 1)
+        #expect(try await store.outline(notebookID: book, version: version).pages.allSatisfy { $0.inkTopics.isEmpty })
+        try await start()
+        #expect(await calls.all.count == 2)
+        try await saveAndIndex(["the water freezes"], page: second, book: book, store: store, engine: engine)
+        try await start()
+        let requests = await calls.all
+        try #require(requests.count == 3)
+        #expect(requests[0].prompt == requests[1].prompt)
+        #expect(requests[2].prompt.contains("freezes"))
+        #expect(!requests[2].prompt.contains("melts"))
+    }
+}
+
+@Test func identicalLinesOnDifferentSheetsAndSeparatePhotosAreIndependent() async throws {
+    try await withStudyStore { store, _ in
+        let book = try await store.createNotebook(title: "notes", paper: .plain)
+        let first = try #require(try await store.pages(in: book).first?.id)
+        let second = try await store.appendPage(to: book, paper: .plain)
+        let engine = chapterEngine(store)
+        let version = try #require(engine.outlineVersion)
+        for page in [first, second] {
+            try await saveAndIndex(["a wave"], page: page, book: book, store: store, engine: engine)
+        }
+        let calls = Turns()
+        let access = await LessonAccess { _, turn, _ in
+            await calls.record(turn)
+            return "{}"
+        }
+        let render: InkRenderer = { _, _ in Data([255,216,255,44]) }
+        try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                automaticChapters: true, combinesPages: true, includeStudyContext: true,
+                                render: render, allowOverview: true)
+        #expect(try await access.refreshChapters(in: book, store: store, index: version) == 0)
+        let views = await calls.all.compactMap { $0.view?.page }
+        #expect(Set(views) == [first, second])
+        #expect(await access.imagesLeft == LessonAccess.imageLimit - 2)
+        try await store.setChapter(.start, at: second, title: "Other")
+        try await access.enable(.deepseek, key: "testing-key-only", notebook: book, store: store,
+                                automaticChapters: true, combinesPages: true, includeStudyContext: true)
+        #expect(try await access.refreshChapters(in: book, store: store, index: version) == 0)
+        let texts = await calls.all.filter { $0.view == nil }
+        try #require(texts.count == 2)
+        #expect(texts[0].prompt == texts[1].prompt)
+    }
+}
+
+@Test func unifiedObservationsCrossMediaOnlyWithCurrentGrants() async throws {
+    try await withStudyStore { store, url in
+        let id = try await store.importPDF(title: "PRIVATE", original: Data([1]), pageCount: 1)
+        let pdf = try #require(try await store.pages(in: id).first?.id)
+        let photo = try await store.insertPDF(Data([2]), pages: 0..<1, in: id, at: 1, photo: true)
+        let sheet = try await store.appendPage(to: id, paper: .plain)
+        let rev = try await store.save(Data(bill.utf8), for: sheet, expecting: 0)
+        let version = try #require(chapterEngine(store).outlineVersion)
+        var leaves = [Int64: UnifiedReading.Sheet]()
+        for page in [pdf, photo, sheet] {
+            leaves[page] = .init(revision: page == sheet ? rev : 0, rows: [Fragment(bill, at: .whole)])
+        }
+        let log = Turns()
+        let reader = UnifiedReading { turn in
+            await log.record(turn)
+            let pages = try JSONSerialization.jsonObject(with: Data(turn.prompt.utf8)) as? [String: Any]
+            let rows = try #require(pages?["pages"] as? [Any])
+            let result = InkChapters.Decision(pages: rows.indices.map { i in
+                InkChapters.Page(edge: i == 0 ? .start : .same, groups: [.init(title:"Cours", rows:[1])], skip:[])
+            })
+            return String(decoding: try JSONEncoder().encode(result), as: UTF8.self)
+        }
+        try await reader.refresh(in:id, store:store, version:version, allowed:leaves, changed:[sheet])
+        let reopened = CanvasStore(databaseURL: url)
+        let (all,_,_) = try await reopened.readOutline(notebookID:id, version:version)
+        #expect(all.map { $0.insight?.previous } == [nil, pdf, photo])
+        #expect(all.allSatisfy { $0.insight?.topic.title == "Cours" })
+        let new = try await reopened.save(Data(arithmetic.utf8), for: sheet, expecting:rev)
+        let (invalid,_,_) = try await store.readOutline(notebookID:id, version:version)
+        #expect(invalid.allSatisfy { $0.insight == nil })
+        #expect(try await reader.refresh(in:id, store:store, version:version, allowed:leaves, changed:[sheet]) == 0)
+        leaves[sheet] = .init(revision:new, rows:[Fragment(arithmetic, at:.whole)])
+        leaves[photo] = nil
+        try await reader.refresh(in:id, store:store, version:version, allowed:leaves, changed:[sheet])
+        let limited = await log.all
+        #expect(limited.count == 2)
+        #expect(!limited[1].prompt.contains(bill))
+        try await store.setChapter(.start, at:sheet)
+        let late = UnifiedReading { turn in
+            try await reopened.setChapter(.join, at:sheet)
+            return try await reader.respond(turn)
+        }
+        do {
+            try await late.refresh(in:id, store:store, version:version, allowed:leaves, changed:[sheet])
+            Issue.record("Stale result published")
+        } catch StudyError.outdated { }
+    }
+}

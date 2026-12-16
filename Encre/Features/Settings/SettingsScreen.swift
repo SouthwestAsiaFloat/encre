@@ -187,14 +187,15 @@ struct SettingsScreen: View {
                         mainButton("返回分章预览", id: "lesson.preview") { dismiss() }
                     } else if library.canUseModel {
                         mainButton("用这本笔记出题", id: "lesson.try") {
-                            if library.permission == nil || library.permission == .local {
+                            if library.permission == nil || library.permission == .local ||
+                               (library.page?.background != nil && library.permission != .annotatedPages) {
                                 path.append(.consent)
                             } else {
                                 start()
                             }
                         }
                     } else {
-                        Text("打开普通手写页即可使用云端出题。").font(.footnote).foregroundStyle(.secondary)
+                        Text("打开非示例笔记即可使用云端出题。").font(.footnote).foregroundStyle(.secondary)
                     }
                     if entry != .chapters {
                         Button {
@@ -249,7 +250,24 @@ struct SettingsScreen: View {
         Form {
             Section("密钥与笔记") {
                 Text("保存密钥不会上传笔记。每本笔记单独授权。更换服务或密钥会使原授权失效。云端服务可能按用量收费。")
-                Text("打开学习或手动出题时，按本册授权处理待补内容。每次最多 20 次请求、6 张笔迹图。只有主动请求点评才会发送你的作答。")
+                Text("打开学习或手动出题时，按本册授权处理待补内容。每次最多 20 次请求、6 张图。只有主动请求点评才会发送你的作答。")
+            }
+            if let connection = library.connection, connection.service == .deepseek {
+                Section {
+                    let enabled = library.documents.authorization == connection.id
+                    Toggle("允许后台理解新导入的 PDF", isOn: Binding(get: { enabled }, set: { allowed in
+                        run { try await library.documents.decide(allowed ? connection.id : nil, pictures: false, store: library.store) }
+                    })).accessibilityIdentifier("privacy.pdf")
+                    if enabled {
+                        Toggle("扫描教材允许整页图片", isOn: Binding(get: { library.documents.allowsPictures }, set: { allowed in
+                            run { try await library.documents.decide(connection.id, pictures: allowed, store: library.store) }
+                        })).accessibilityIdentifier("privacy.pdfImages")
+                    }
+                } header: {
+                    Text("教材隐私")
+                } footer: {
+                    Text("仅对今后整本导入的 PDF 生效。DeepSeek 官方 API 会收到目录、标题、页码和必要的逐页摘录或本机识别文字，用于理解批注语境。若允许图片，18 页以内的教材可能发送缺少文字层的整页图片，纯扫描件可能包含所有页。每本最多 20 次请求，按量收费。不会上传 PDF 文件、插入页或笔迹。关闭后停止新的发送。")
+                }
             }
             if let connection = library.connection, let book = library.book {
                 Section {
@@ -278,6 +296,7 @@ struct SettingsScreen: View {
         case .text: "仅文字"
         case .crops: "文字与局部笔迹"
         case .fullPage: "文字、局部和整页笔迹"
+        case .annotatedPages: "整页笔迹、PDF 和照片背景"
         case nil: "未授权"
         }
     }
@@ -333,6 +352,7 @@ private struct ConsentForm: View {
     let save: (LessonPermission) -> Void
     @State private var images = false
     @State private var fullPage = false
+    @State private var documents = false
 
     var body: some View {
         ScrollView {
@@ -341,7 +361,7 @@ private struct ConsentForm: View {
                     .frame(width: 58, height: 58).background(Style.tint, in: .rect(cornerRadius: 18))
                 Text("允许用这本笔记出题吗？").font(.title3.bold())
                 Text(
-                    "「\(book.title)」待处理的手写识别文字、旁注、相对页序、章节语境和生成的题目将发送至\(connection.service.recipient)，可能包含旧笔记和手动章名。服务商可能按用量收费。"
+                    "「\(book.title)」进入学习后会自动整理新增和改写的章节，并出题。待处理的手写识别文字、相邻页摘录、行位置、旁注、相对页序、章节语境和生成的题目将发送至\(connection.service.recipient)，可能包含旧笔记和手动章名。服务商可能按用量收费。"
                 )
                 .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 0) {
@@ -351,15 +371,23 @@ private struct ConsentForm: View {
                         Divider()
                         Toggle("允许发送整页笔迹", isOn: $fullPage).accessibilityIdentifier("lesson.overview").frame(
                             minHeight: 52)
+                        if fullPage && connection.service == .deepseek {
+                            Divider()
+                            Toggle("同时发送 PDF 和照片背景", isOn: $documents)
+                                .accessibilityIdentifier("lesson.documents").frame(minHeight: 52)
+                        }
                     }
                 }.padding(.horizontal, 16).background(.white, in: .rect(cornerRadius: 15))
                 Text(
                     (images ? "包括页面布局和邻近笔迹。\(fullPage ? "整页可能包含无关的私密内容。" : "不发整页图片。")" : "不发送图片。")
-                        + "不发送 PDF 原件。授权适用于今后本册出题，可随时在「隐私与数据使用」中撤回。"
+                        + (documents && fullPage && images
+                            ? "DeepSeek 将收到本册批注页的完整背景与笔迹合成图、增量位置、相邻页文字和识别结果，包括插入的 PDF 页和照片。"
+                            : "学习时不发送 PDF 和照片背景。")
+                        + "不发送原始文件。每次学习最多 20 次请求、6 张图。授权适用于今后本册分章和出题，可在「隐私与数据使用」中撤回。"
                 )
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 mainButton(manage ? "保存本册权限" : "允许本册并出题", id: "lesson.allow") {
-                    save(images ? (fullPage ? .fullPage : .crops) : .text)
+                    save(images ? (fullPage ? (documents ? .annotatedPages : .fullPage) : .crops) : .text)
                 }
                 Button("仅在本机出题") { save(.local) }.accessibilityIdentifier("lesson.local")
             }.foregroundStyle(Style.ink).frame(maxWidth: 460).padding(22).frame(maxWidth: .infinity)
@@ -367,10 +395,12 @@ private struct ConsentForm: View {
         .background(Style.sidebar)
         .navigationTitle("本册授权").navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            images = scope == .crops || scope == .fullPage
-            fullPage = scope == .fullPage
+            documents = scope == .annotatedPages && connection.service == .deepseek
+            fullPage = scope == .fullPage || documents
+            images = scope == .crops || fullPage
         }
         .onChange(of: images) { _, allowed in if !allowed { fullPage = false } }
+        .onChange(of: fullPage) { _, allowed in if !allowed { documents = false } }
     }
 }
 

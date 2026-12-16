@@ -46,7 +46,7 @@ public actor AgentRuntime {
         self.learning = learning
         self.outline = outline
         let outlineInk = handwriting?.studyOnly == true ? nil : handwriting?.rule
-        self.outlineVersion = outline.map { OutlineVersion(indexer: $0, parser: learning?.parser, handwriting: outlineInk) }
+        self.outlineVersion = outline.map { OutlineVersion(indexer: $0, parser: learning?.parser, handwriting: outlineInk, studyRule: handwriting?.rule) }
         self.store = store
         self.render = render
         self.extract = extract
@@ -57,6 +57,15 @@ public actor AgentRuntime {
     deinit {
         timer?.cancel()
         notify.finish()
+    }
+
+    /// Foreground only. A background worker never receives a composite-page grant.
+    public func prepareUnified(in book: Int64, focus: Int64?, access: LessonAccess,
+                               local: @escaping IncrementalModel.Respond) async throws {
+        guard let engine = learning, let version = outlineVersion, engine.access === access
+        else { throw StudyError.notReady }
+        let study = UnifiedStudy(book: book, store: store, engine: engine, version: version)
+        try await study.run(focus: focus, access: access, local: local)
     }
 
     public func resume() {
@@ -271,6 +280,19 @@ public actor AgentRuntime {
         return layout
     }
 
+    private func adjacentLines(_ page: Int64?, index: Int, using engine: LearningEngine) async -> [Fragment] {
+        guard let page, !Task.isCancelled else { return [] }
+        do {
+            if let hit = try await store.layout(page: page, parser: engine.parser) {
+                return MarkGrouping(hit).printedLines
+            }
+            let bytes = try await store.pdfOriginal(page: page)
+            let layout = try await engine.read(bytes, index)
+            try await store.cache(layout, page: page, parser: engine.parser)
+            return MarkGrouping(layout).printedLines
+        } catch { return [] }
+    }
+
     private func learn(_ job: AnalysisJob, using engine: LearningEngine) async throws {
         let page = try handwriting?.prepare(job.drawing) ?? engine.geometry(job.drawing)
         let known = try await store.knownLines(page: job.pageID, rule: handwriting?.rule ?? "")
@@ -289,13 +311,16 @@ public actor AgentRuntime {
         }
 
         let inputs: [StudyInput]
+        var printed = [Fragment]()
         if let index = job.pdfIndex {
             let marks = page.strokes.filter { $0.mark != nil }
             if marks.isEmpty {
                 inputs = []
             } else {
                 let layout = try await printedLayout(job, index: index, using: engine)
-                inputs = MarkGrouping(layout).inputs(marks: marks, notes: lines)
+                let groups = MarkGrouping(layout)
+                inputs = groups.inputs(marks: marks, notes: lines)
+                if !inputs.isEmpty { printed = groups.printedLines }
             }
         } else {
             inputs = NoteFact.grouped(StudyInput.notes(lines))
@@ -316,18 +341,55 @@ public actor AgentRuntime {
             }
         }
 
-        let prior = try await store.priorEvidence(page: job.pageID)
+        // Titles can orient the reader. Only located original text can support a question.
+        let guide = job.pdfIndex == nil ? nil : try await store.documentGuide(book: job.notebookID, page: job.pageID)
+        var changedGuide = false
+        var previousDeclines = Set<Data>()
+        if let guide {
+            let use = try await store.documentUse(guide, on: job.pageID)
+            changedGuide = !use.unchanged
+            previousDeclines = use.declined
+        }
+        let prior = try await store.priorEvidence(page: job.pageID, protectedOnly: changedGuide)
+        var neighbours: ([Fragment], [Fragment])?
+        var declined = [String: Data]()
         let cached = job.pdfIndex == nil ? try await store.priorPoints(page: job.pageID) : [:]
         var unchanged = [String]()
+        if job.pdfIndex != nil {
+            let earlier = try await store.previousInk(job.pageID)
+            if !earlier.isEmpty && !page.strokes.isEmpty {
+                let delta = StudyProgress(page: job.pageID, revision: job.revision, strokes: page.strokes)
+                    .delta(from: earlier)
+                let previous = try await store.priorEvidence(page: job.pageID)
+                unchanged += previous.compactMap { key, evidence in
+                    key.hasPrefix("visual/") && delta.retains(evidence.focus) ? key : nil
+                }
+            }
+        }
+        // A late import guide must not recreate local drafts for a revision
+        // already judged (including an explicit decision to skip the page).
+        if job.pdfIndex != nil, try await store.studiedRevisions(job.notebookID)[job.pageID] == job.revision {
+            try await store.finishLearning(job, unchanged: unchanged, drafts: [], document: guide, at: .now)
+            return
+        }
         var facts = [NoteFact]()
         var drafts = [StudyDraft]()
         for input in inputs {
             var old = prior[input.key]
+            // Extra citations were selected by the model after the mark was resolved.
+            old?.printedSupport = nil
             // A user's narrower word selection is still anchored to the original mark and line.
             if let value = old, value.line.contains(value.focus) { old?.focus = input.evidence.focus }
             if old == input.evidence {
                 unchanged.append(input.key)
                 continue
+            }
+            if !previousDeclines.isEmpty {
+                let hash = try input.evidenceDigest()
+                if previousDeclines.contains(hash) {
+                    declined[input.key] = hash
+                    continue
+                }
             }
             if let point = cached[input.evidence.focus.text]?.first(where: { $0.evidence == input.evidence }) {
                 facts.append(point)
@@ -342,9 +404,26 @@ public actor AgentRuntime {
                 }
                 if NoteFact.ignore(input.evidence.focus.text) { continue }
             }
-            let proposal = input.evidence.focus.text.isEmpty ? nil : try? await engine.propose(input.evidence)
-            drafts.append(input.draft(proposal))
+            var oriented = input.evidence
+            if let guide {
+                if neighbours == nil {
+                    let left = await adjacentLines(guide.before, index: guide.physical - 2, using: engine)
+                    let right = await adjacentLines(guide.after, index: guide.physical, using: engine)
+                    neighbours = (left, right)
+                }
+                if let neighbours {
+                    oriented = guide.orient(input.evidence, on: printed, before: neighbours.0, after: neighbours.1)
+                }
+                guard try await store.continueRecognition(job, at: .now) else { return }
+            }
+            let proposal = oriented.focus.text.isEmpty ? nil : try? await engine.propose(oriented)
+            if guide != nil && proposal?.declined == true {
+                declined[input.key] = try input.evidenceDigest()
+                continue
+            }
+            drafts.append(input.draft(proposal, available: oriented.printedSupport ?? []))
         }
-        try await store.finishLearning(job, unchanged: unchanged, drafts: drafts, facts: facts, at: .now)
+        try await store.finishLearning(job, unchanged: unchanged, drafts: drafts, facts: facts,
+                                       document: guide, declined: declined, at: .now)
     }
 }

@@ -223,7 +223,7 @@ private func outlineRuntime(_ store: CanvasStore, calls: Calls) -> AgentRuntime 
                 .processing, .excluded,
             ])
         let db = try Connection(url: url)
-        #expect(try db.query("PRAGMA user_version") { SQLRow($0).integer(0) } == [15])
+        #expect(try db.query("PRAGMA user_version") { SQLRow($0).integer(0) } == [18])
         #expect(try db.query("PRAGMA foreign_key_check") { _ in 1 }.isEmpty)
     }
 }

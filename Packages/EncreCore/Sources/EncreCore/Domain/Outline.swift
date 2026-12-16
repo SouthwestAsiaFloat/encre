@@ -1,11 +1,13 @@
 import Foundation
 
 public struct OutlineVersion: Sendable {
-    var chapterRule: String { "chapters-1/" + rule }
+    var chapterRule: String { "chapters-1/" + rule + (handwriting == nil ? "/" + (chapterInk ?? "") : "") }
     let rule: String
     let handwriting: String?
+    let chapterInk: String?
 
-    init(indexer: PageIndexer, parser: Int64?, handwriting: String?) {
+    init(indexer: PageIndexer, parser: Int64?, handwriting: String?, studyRule: String? = nil) {
+        self.chapterInk = handwriting ?? studyRule
         self.handwriting = handwriting
         self.rule = "outline-3/\(indexer.version)/\(parser ?? 0)/\(handwriting ?? "no-ink")"
     }
